@@ -1,5 +1,6 @@
 import {
   DEFAULT_SERVER_SETTINGS,
+  HOSTED_DEFAULT_INSTANCE_ID,
   type McpServerName,
   type McpServerProjectOverride,
   ModelSelection,
@@ -26,6 +27,7 @@ import {
   withIdleCompaction,
 } from "@t3tools/contracts";
 import * as Cache from "effect/Cache";
+import * as NodeUtil from "node:util";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -292,6 +294,16 @@ function ensureProviderInstanceMutationAllowed(
   mutation: ProviderInstanceMutation,
   settingsPath: string,
 ): Effect.Effect<void, ServerSettingsError> {
+  if (mutation.instanceId === HOSTED_DEFAULT_INSTANCE_ID) {
+    return Effect.fail(
+      new ServerSettingsError({
+        settingsPath,
+        operation: "write-managed-setting",
+        providerInstanceId: mutation.instanceId,
+        managedSetting: `providerInstances.${HOSTED_DEFAULT_INSTANCE_ID}`,
+      }),
+    );
+  }
   if (
     mutation.operation === "create" &&
     Object.hasOwn(settings.providerInstances, mutation.instanceId)
@@ -305,6 +317,25 @@ function ensureProviderInstanceMutationAllowed(
     );
   }
   return Effect.void;
+}
+
+function ensureHostedDefaultUnchanged(
+  current: ServerSettings,
+  next: ServerSettings,
+  settingsPath: string,
+) {
+  return NodeUtil.isDeepStrictEqual(
+    current.providerInstances[HOSTED_DEFAULT_INSTANCE_ID],
+    next.providerInstances[HOSTED_DEFAULT_INSTANCE_ID],
+  )
+    ? Effect.void
+    : Effect.fail(
+        new ServerSettingsError({
+          settingsPath,
+          operation: "write-managed-setting",
+          managedSetting: `providerInstances.${HOSTED_DEFAULT_INSTANCE_ID}`,
+        }),
+      );
 }
 
 export class ServerSettingsService extends Context.Service<
@@ -326,6 +357,10 @@ export class ServerSettingsService extends Context.Service<
     readonly updateProviderInstance: (
       mutation: ProviderInstanceMutation,
       patch?: ServerSettingsPatch,
+    ) => Effect.Effect<ServerSettings, ServerSettingsError>;
+
+    readonly setHostedDefault: (
+      instance: ProviderInstanceConfig,
     ) => Effect.Effect<ServerSettings, ServerSettingsError>;
 
     /** One MCP server in a project's overrides, set on the latest settings so no other change is lost. */
@@ -373,10 +408,19 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
 
   const updateTestSettings = (
     update: (current: ServerSettings) => Effect.Effect<ServerSettings, ServerSettingsError>,
+    hostWrite = false,
   ): Effect.Effect<ServerSettings, ServerSettingsError> =>
     writeSemaphore.withPermits(1)(
       Ref.get(currentSettingsRef).pipe(
-        Effect.flatMap(update),
+        Effect.flatMap((current) =>
+          update(current).pipe(
+            Effect.tap((next) =>
+              hostWrite
+                ? Effect.void
+                : ensureHostedDefaultUnchanged(current, next, "test settings"),
+            ),
+          ),
+        ),
         Effect.flatMap(normalizeServerSettings),
         Effect.tap((nextSettings) => Ref.set(currentSettingsRef, nextSettings)),
         Effect.map(resolveTextGenerationProvider),
@@ -388,6 +432,18 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
     start: Effect.void,
     ready: Effect.void,
     getSettings,
+    setHostedDefault: (instance) =>
+      updateTestSettings(
+        (current) =>
+          Effect.succeed(
+            applyProviderInstanceMutation(current, {
+              operation: "upsert",
+              instanceId: HOSTED_DEFAULT_INSTANCE_ID,
+              instance,
+            }),
+          ),
+        true,
+      ),
     updateSettings: (patch) =>
       updateTestSettings((currentSettings) =>
         Effect.succeed(applyServerSettingsPatch(currentSettings, patch)),
@@ -1392,6 +1448,7 @@ const make = Effect.gen(function* () {
   const updateAndPersistSettings = (
     patch: ServerSettingsPatch,
     update: (current: ServerSettings) => Effect.Effect<ServerSettings, ServerSettingsError>,
+    hostWrite = false,
   ): Effect.Effect<ServerSettings, ServerSettingsError> =>
     writeSemaphore.withPermits(1)(
       Effect.gen(function* () {
@@ -1409,6 +1466,7 @@ const make = Effect.gen(function* () {
           current,
           withEchoedSecretReferences(current, yield* update(current)),
         );
+        if (!hostWrite) yield* ensureHostedDefaultUnchanged(current, updated, settingsPath);
         // Vet before secrets: a variable the policy hides from clients is not one they removed.
         const vetted = managed.vetWrite(current, yield* normalizeServerSettings(updated), patch);
         if (vetted._tag === "Locked") {
@@ -1627,6 +1685,19 @@ const make = Effect.gen(function* () {
     start,
     ready: Deferred.await(startedDeferred),
     getSettings: getMaterializedSettings,
+    setHostedDefault: (instance) =>
+      updateAndPersistSettings(
+        {},
+        (current) =>
+          Effect.succeed(
+            applyProviderInstanceMutation(current, {
+              operation: "upsert",
+              instanceId: HOSTED_DEFAULT_INSTANCE_ID,
+              instance,
+            }),
+          ),
+        true,
+      ),
     updateSettings: (patch) =>
       updateAndPersistSettings(patch, (current) =>
         ensureSecretProviderWritesAllowed(patch, settingsPath).pipe(

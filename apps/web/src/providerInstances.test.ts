@@ -12,6 +12,7 @@ import {
   deriveProviderEntriesByEnvironment,
   deriveProviderInstanceEntries,
   getDefaultProviderInstanceModel,
+  isProviderInstancePickerVisible,
   isProviderInstancePickerReady,
   resolveDefaultProviderModelSelection,
   resolveSelectableProviderInstance,
@@ -49,6 +50,14 @@ function provider(input: {
     skills: [],
   };
 }
+
+it("keeps host-injected Default out of the ordinary provider picker", () => {
+  const [hostedDefault] = deriveProviderInstanceEntries([
+    provider({ provider: ProviderDriverKind.make("codex"), instanceId: "hostDefault" }),
+  ]);
+  expect(hostedDefault).toBeDefined();
+  expect(isProviderInstancePickerVisible(hostedDefault!)).toBe(false);
+});
 
 const model = (slug: string, isCustom = false, isDefault = false) => ({
   slug,

@@ -31,6 +31,7 @@ import { assertLinuxArm64PageCompatibility } from "./lib/linux-arm64-sea.ts";
 import { selectCliRuntimeExternalDependencies } from "./lib/cli-external-packages.ts";
 import { signWithJsign } from "./lib/windows-jsign.ts";
 import { windowsSystemTar } from "./lib/windows-tar.ts";
+import { writeRuntimeManifest } from "./lib/runtime-inventory.ts";
 import { resolveCatalogDependencies } from "./lib/resolve-catalog.ts";
 
 const BuildPlatform = Schema.Literals(["mac", "linux", "win"]);
@@ -87,6 +88,15 @@ export class CliArchiveInputMissingError extends Schema.TaggedError<CliArchiveIn
 ) {
   override get message(): string {
     return `Missing ${this.inputPath}. ${this.hint}`;
+  }
+}
+
+export class CliArchiveRuntimeManifestError extends Schema.TaggedError<CliArchiveRuntimeManifestError>()(
+  "CliArchiveRuntimeManifestError",
+  { cause: Schema.Defect() },
+) {
+  override get message(): string {
+    return "Could not write runtime manifest.";
   }
 }
 
@@ -669,6 +679,18 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   if (input.platform !== "win") {
     yield* fs.chmod(executablePath, 0o755);
   }
+
+  yield* Effect.tryPromise({
+    try: () =>
+      writeRuntimeManifest({
+        root: contentDir,
+        repoRoot,
+        version: input.version,
+        target: targetKey,
+        executable: executableName,
+      }),
+    catch: (cause) => new CliArchiveRuntimeManifestError({ cause }),
+  });
 
   yield* fs.makeDirectory(input.outputDir, { recursive: true });
   const archivePath = path.join(

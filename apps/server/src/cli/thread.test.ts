@@ -15,6 +15,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import { HttpClient, HttpClientResponse } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as TestClock from "effect/testing/TestClock";
 import * as TestConsole from "effect/testing/TestConsole";
@@ -36,6 +37,7 @@ import {
   type ThreadTools,
   titleFromMessage,
   waitForRun,
+  withLaunchAttachments,
 } from "./thread.ts";
 
 vi.mock("../auth/EnvironmentAuth.ts", async (importOriginal) => {
@@ -579,6 +581,23 @@ it.effect("start rejects a repeated --option before reaching the server", () =>
   ),
 );
 
+it.effect("start rejects unmatched attachment names before reaching the server", () =>
+  Effect.gen(function* () {
+    const error = yield* Command.runWith(threadCommand, { version: "0.0.0" })([
+      "start",
+      ".",
+      "hi",
+      "--attachment-name",
+      "image.png",
+    ]).pipe(Effect.flip);
+    assert.strictEqual(error.message, "Supply one --attachment-name per --attach.");
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer, TestConsole.layer),
+    ),
+  ),
+);
+
 it.effect("--output-schema reads a ~/ path from the home directory", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -917,4 +936,166 @@ it.live("resolves a path inside a git worktree of the project's repository to th
     yield* Effect.addFinalizer(() => Effect.sync(() => vi.unstubAllEnvs()));
     assert.deepStrictEqual(yield* resolveFrom([sample], path.join(worktree, "pkg")), sample);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect.each(["success", "upload-failed", "launch-failed"] as const)(
+  "native launch attachments upload bytes and clean up on %s",
+  (outcome) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-cli-attachment-" });
+      const file = path.join(dir, "content-hash");
+      const bytes = new Uint8Array([137, 80, 78, 71]);
+      yield* fs.writeFile(file, bytes);
+      const { tools, calls } = scriptedTools({
+        t3_attachment_prepare_upload: [
+          {
+            attachmentId: "attachment-1",
+            relativeUrl: "/api/attachments/upload/token-1",
+            expiresAt: 123,
+          },
+        ],
+        t3_attachment_discard: [{}],
+      });
+      let launched = false;
+      const http = HttpClient.make((request) => {
+        assert.equal(request.url, "http://127.0.0.1:3773/api/attachments/upload/token-1");
+        assert.equal(request.method, "POST");
+        assert.equal(request.body._tag, "Uint8Array");
+        if (request.body._tag === "Uint8Array") assert.deepStrictEqual(request.body.body, bytes);
+        assert.equal(request.headers["content-type"], "image/png");
+        return Effect.succeed(
+          HttpClientResponse.fromWeb(
+            request,
+            new Response(null, { status: outcome === "upload-failed" ? 500 : 204 }),
+          ),
+        );
+      });
+      const result = yield* withLaunchAttachments(
+        tools,
+        "http://127.0.0.1:3773",
+        [{ path: file, name: "sample.png" }],
+        (attachments) => {
+          launched = true;
+          assert.deepStrictEqual(attachments, [
+            {
+              type: "image",
+              id: "attachment-1",
+              name: "sample.png",
+              mimeType: "image/png",
+              sizeBytes: 4,
+            },
+          ]);
+          return outcome === "launch-failed"
+            ? Effect.fail("launch failed")
+            : Effect.succeed("launched");
+        },
+      ).pipe(Effect.provideService(HttpClient.HttpClient, http), Effect.result);
+      assert.equal(result._tag, outcome === "success" ? "Success" : "Failure");
+      assert.equal(launched, outcome !== "upload-failed");
+      assert.deepStrictEqual(
+        calls.map((call) => call.tool),
+        outcome === "success"
+          ? ["t3_attachment_prepare_upload"]
+          : ["t3_attachment_prepare_upload", "t3_attachment_discard"],
+      );
+      assert.deepStrictEqual(calls[0]?.args, {
+        upload: { type: "image", name: "sample.png", mimeType: "image/png", sizeBytes: 4 },
+      });
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect.each(["running", "queued"] as const)(
+  "send uploads attachments to the existing thread when %s",
+  (status) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-thread-send-" });
+      yield* persistServerRuntimeState({
+        path: path.join(baseDir, "userdata", "server-runtime.json"),
+        state: yield* makePersistedServerRuntimeState({
+          config: { host: "127.0.0.1", devUrl: undefined },
+          port: 3773,
+        }),
+      });
+      const file = path.join(baseDir, "hashed-file");
+      yield* fs.writeFile(file, new Uint8Array([1, 2, 3]));
+      const sent: Array<{ tool: string; args: Record<string, unknown> }> = [];
+      using _session = vi.spyOn(McpBridge, "mcpToolSession").mockReturnValue(
+        Effect.succeed({
+          call: (tool, args) => {
+            sent.push({ tool, args });
+            if (tool === "t3_attachment_prepare_upload")
+              return Effect.succeed({
+                structuredContent: {
+                  attachmentId: "attachment-1",
+                  relativeUrl: "/api/attachments/upload/isolated",
+                  expiresAt: 123,
+                },
+              });
+            if (tool === "t3_thread_send_attachments")
+              return Effect.succeed({
+                structuredContent: { threadId, messageId: "message-2", runId, status },
+              });
+            return Effect.die(`unexpected ${tool}`);
+          },
+        }),
+      );
+      using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (request) => {
+        assert.equal(
+          String(request instanceof Request ? request.url : request),
+          "http://127.0.0.1:3773/api/attachments/upload/isolated",
+        );
+        return new Response(null, { status: 204 });
+      });
+      yield* Command.runWith(threadCommand, { version: "0.0.0" })([
+        "send",
+        threadId,
+        "Follow up",
+        "--attach",
+        file,
+        "--attachment-name",
+        "report.txt",
+        "--json",
+        "--base-dir",
+        baseDir,
+      ]);
+      assert.deepStrictEqual(
+        sent.map(({ tool }) => tool),
+        ["t3_attachment_prepare_upload", "t3_thread_send_attachments"],
+      );
+      assert.deepStrictEqual(sent[1]?.args, {
+        threadId,
+        message: "Follow up",
+        attachments: [
+          {
+            type: "file",
+            id: "attachment-1",
+            name: "report.txt",
+            mimeType: "application/octet-stream",
+            sizeBytes: 3,
+          },
+        ],
+      });
+      const result = JSON.parse(String((yield* TestConsole.logLines).at(-1)));
+      assert.deepStrictEqual(result, {
+        threadId,
+        messageId: "message-2",
+        runId,
+        status,
+        delivery: status === "queued" ? "queued" : "started",
+      });
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          NetService.layer,
+          ConfigProvider.layer(ConfigProvider.fromEnv({ env: { T3CODE_PORT: "3773" } })),
+        ),
+      ),
+    ),
 );

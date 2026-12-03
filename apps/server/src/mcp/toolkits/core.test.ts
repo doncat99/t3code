@@ -21,6 +21,7 @@ import {
   TurnItemId,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2ProjectedTurnItem,
+  type OrchestrationV2TurnItem,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
 import { pinOrderKeyBetween } from "@t3tools/shared/pinOrderKey";
@@ -225,6 +226,118 @@ it.effect("an answered question reports already answered instead of not found", 
                 ],
               }),
             dispatch: () => Effect.die("an answered question must not dispatch again"),
+          }),
+        ),
+      ),
+    ),
+  );
+});
+
+it.effect("native runtime responses enforce resumability and offered approval decisions", () => {
+  const shell = McpToolAccessTestkit.liveThreadShell(threadId);
+  const projection = McpToolAccessTestkit.idleThreadProjection(shell);
+  const dispatched: OrchestrationV2ServerCommand[] = [];
+  const requests = ["approval", "question", "unavailable", "expired"].map((id) => ({
+    id: RuntimeRequestId.make(id),
+    nodeId: NodeId.make("root"),
+    providerTurnId: null,
+    nativeRequestRef: null,
+    kind: id === "question" ? ("user_input" as const) : ("command" as const),
+    status: id === "expired" ? ("expired" as const) : ("pending" as const),
+    responseCapability:
+      id === "unavailable"
+        ? { type: "not_resumable" as const, reason: "Provider session ended" }
+        : { type: "message" as const },
+    createdAt: shell.createdAt,
+    resolvedAt: null,
+  }));
+  const turnItems = requests.map((request): OrchestrationV2TurnItem => ({
+    id: TurnItemId.make(`${request.id}-item`),
+    threadId,
+    runId: null,
+    nodeId: null,
+    providerThreadId: null,
+    providerTurnId: null,
+    nativeItemRef: null,
+    parentItemId: null,
+    ordinal: 0,
+    status: "waiting",
+    title: null,
+    startedAt: shell.createdAt,
+    completedAt: null,
+    updatedAt: shell.updatedAt,
+    ...(request.kind === "user_input"
+      ? { type: "user_input_request", requestId: request.id, questions: [] }
+      : {
+          type: "approval_request",
+          requestId: request.id,
+          requestKind: "command",
+          options: [{ decision: "accept", label: "Allow" }],
+        }),
+  }));
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const respond = (
+      requestId: string,
+      response: { decision?: string; answers?: Record<string, string> },
+    ) =>
+      server
+        .callTool({
+          name: "t3_runtime_request_respond",
+          arguments: { threadId, requestId, ...response },
+        })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+    expect(declaredFailure(yield* respond("unavailable", { decision: "accept" }))).toMatchObject({
+      code: "invalid_request",
+      message: "Provider session ended",
+    });
+    expect(declaredFailure(yield* respond("expired", { decision: "accept" }))).toMatchObject({
+      code: "invalid_request",
+      message: expect.stringContaining("no longer pending"),
+    });
+    expect(declaredFailure(yield* respond("approval", { decision: "decline" }))).toMatchObject({
+      code: "invalid_request",
+      message: expect.stringContaining("not offered"),
+    });
+    expect(declaredFailure(yield* respond("approval", { answers: {} }))).toMatchObject({
+      code: "invalid_request",
+    });
+    expect(declaredFailure(yield* respond("question", { decision: "accept" }))).toMatchObject({
+      code: "invalid_request",
+    });
+    expect(dispatched).toHaveLength(0);
+    expect((yield* respond("approval", { decision: "accept" })).structuredContent).toEqual({
+      sequence: 7,
+    });
+    expect((yield* respond("question", { answers: { size: "large" } })).structuredContent).toEqual({
+      sequence: 7,
+    });
+    expect(dispatched).toMatchObject([
+      { type: "runtime-request.respond", threadId, requestId: "approval", decision: "accept" },
+      {
+        type: "runtime-request.respond",
+        threadId,
+        requestId: "question",
+        answers: { size: "large" },
+      },
+    ]);
+  }).pipe(
+    Effect.provide(
+      layerThreadToolkit.pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provide(NodeCrypto.layer),
+        Layer.provide(
+          Layer.mock(ThreadManagement.ThreadManagementService)({
+            getThreadShell: () => Effect.succeed(shell),
+            getProjectThreadRecords: () =>
+              Effect.succeed({ ...projection, runtimeRequests: requests, turnItems }),
+            dispatch: (command) => {
+              dispatched.push(command);
+              return Effect.succeed({ sequence: 7, storedEvents: [] });
+            },
           }),
         ),
       ),

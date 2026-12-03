@@ -1,4 +1,5 @@
 import {
+  HOSTED_DEFAULT_INSTANCE_ID,
   defaultInstanceIdForDriver,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -32,6 +33,7 @@ import type * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import type * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as ServerConfig from "../config.ts";
 import type * as PortScanner from "../preview/PortScanner.ts";
+import { seedHostedDefault } from "./HostedDefault.ts";
 
 type ProviderInstanceRegistryHydrationEnv =
   | Exclude<
@@ -69,6 +71,8 @@ export const deriveProviderInstanceConfigMap = (
     for (const [rawInstanceId, projectOverride] of Object.entries(
       overrides?.providerInstances ?? {},
     )) {
+      // Hosted Default is controlled by the host manifest, never by project settings.
+      if (rawInstanceId === HOSTED_DEFAULT_INSTANCE_ID) continue;
       if (projectOverride.enabled !== true) continue;
       const instanceId = rawInstanceId as ProviderInstanceId;
       const existing = merged[instanceId];
@@ -85,6 +89,13 @@ export const deriveProviderInstanceConfigMap = (
 
   return merged as ProviderInstanceConfigMap;
 };
+
+export const refreshHostedDefault = Effect.fn("HostedDefault.refresh")(function* () {
+  const settings = yield* seedHostedDefault();
+  if (settings === undefined) return;
+  const mutator = yield* ProviderInstanceRegistryMutator.ProviderInstanceRegistryMutator;
+  yield* mutator.reconcile(deriveProviderInstanceConfigMap(settings));
+});
 
 export const DEV_REPLAY_INSTANCE_ID = ProviderInstanceId.make("devReplay");
 
@@ -179,6 +190,7 @@ export const layer: Layer.Layer<
 > = Layer.unwrap(
   Effect.gen(function* () {
     const serverSettings = yield* Settings.ServerSettingsService;
+    yield* seedHostedDefault().pipe(Effect.orDie);
     yield* seedDevReplayInstance().pipe(
       Effect.catchCause((cause) => Effect.logWarning("Dev replay agent unavailable", cause)),
     );

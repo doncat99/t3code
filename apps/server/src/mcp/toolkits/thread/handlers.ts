@@ -97,6 +97,41 @@ const readQuestion = Effect.fn("mcp.readQuestion")(function* (input: {
     });
   return { ...context, request, item };
 });
+const readPendingRuntimeRequest = Effect.fn("mcp.readPendingRuntimeRequest")(function* (input: {
+  threadId: ThreadId;
+  requestId: RuntimeRequestId;
+}) {
+  const context = yield* readThread(input.threadId, ["runtimeRequests", "turnItems"]);
+  const request = context.projection.runtimeRequests.find(
+    (candidate) => candidate.id === input.requestId,
+  );
+  if (request === undefined)
+    return yield* new OrchestratorMcpFailure({
+      code: "invalid_request",
+      message: "The runtime request was not found.",
+    });
+  if (request.status !== "pending")
+    return yield* new OrchestratorMcpFailure({
+      code: "invalid_request",
+      message: `The runtime request is no longer pending (${request.status}).`,
+    });
+  if (request.responseCapability.type === "not_resumable")
+    return yield* new OrchestratorMcpFailure({
+      code: "invalid_request",
+      message: request.responseCapability.reason,
+    });
+  const item = context.projection.turnItems.find(
+    (candidate) =>
+      (candidate.type === "approval_request" || candidate.type === "user_input_request") &&
+      candidate.requestId === input.requestId,
+  );
+  if (item === undefined)
+    return yield* new OrchestratorMcpFailure({
+      code: "invalid_request",
+      message: "The runtime request details were not found.",
+    });
+  return { ...context, request, item };
+});
 /** A field the chosen action needs. `null` counts as given, as in `beforeRunId: null`. */
 const required = <A>(value: A | undefined, name: string) =>
   value === undefined
@@ -299,6 +334,53 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         return { sequence: result.sequence };
       }),
     ),
+  ),
+  t3_runtime_request_respond: writesThread((input) =>
+    Effect.gen(function* () {
+      const hasDecision = input.decision !== undefined;
+      const hasAnswers = input.answers !== undefined;
+      if (hasDecision === hasAnswers)
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "Provide exactly one of decision or answers.",
+        });
+      const { threads, projection, request, item } = yield* readPendingRuntimeRequest({
+        threadId: input.threadId,
+        requestId: input.requestId,
+      });
+      if (hasDecision && item.type !== "approval_request")
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "A decision can only answer an approval request.",
+        });
+      if (hasAnswers && (item.type !== "user_input_request" || request.kind !== "user_input"))
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "Answers can only answer a user-input request.",
+        });
+      if (
+        input.decision !== undefined &&
+        item.type === "approval_request" &&
+        item.options !== undefined &&
+        !item.options.some((option) => option.decision === input.decision)
+      )
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "The decision was not offered for this approval request.",
+        });
+      const result = yield* threads
+        .dispatch({
+          type: "runtime-request.respond",
+          threadId: projection.thread.id,
+          commandId: yield* newCommandId(),
+          requestId: input.requestId,
+          ...(input.decision === undefined ? {} : { decision: input.decision }),
+          ...(input.feedback === undefined ? {} : { feedback: input.feedback }),
+          ...(input.answers === undefined ? {} : { answers: input.answers }),
+        })
+        .pipe(Effect.mapError(dispatchFailure));
+      return { sequence: result.sequence };
+    }),
   ),
   t3_submit_output: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {

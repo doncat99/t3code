@@ -41,6 +41,7 @@ import {
   OrchestrationV2CreationSource,
   OrchestrationV2DelegatedFrom,
   OrchestrationV2RunStatus,
+  OrchestrationV2RuntimeRequest,
   OrchestrationV2TurnItemStatus,
 } from "./orchestrationV2.ts";
 import { ProviderOptionSelection, ProviderOptionSelectionValue } from "./model.ts";
@@ -532,6 +533,9 @@ export const OrchestratorMcpThreadTimelineItem = Schema.Struct({
   creationSource: Schema.NullOr(OrchestrationV2CreationSource),
   senderThreadId: Schema.optional(ThreadId),
   type: Schema.String,
+  requestId: Schema.optional(RuntimeRequestId),
+  runtimeRequestStatus: Schema.optional(OrchestrationV2RuntimeRequest.fields.status),
+  responseCapability: Schema.optional(OrchestrationV2RuntimeRequest.fields.responseCapability),
   status: OrchestrationV2TurnItemStatus,
   title: Schema.NullOr(Schema.String),
   text: Schema.NullOr(Schema.String),

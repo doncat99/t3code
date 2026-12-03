@@ -46,7 +46,10 @@ const runServerCommand = Effect.fnUntraced(function* (
       ),
     ),
   );
-  if (config.mode !== "desktop" || config.desktopBootstrapToken === undefined) return yield* run;
+  const environment = yield* HostProcess.Environment;
+  const hosted = environment.T3CODE_HOSTED_DEFAULT !== undefined;
+  if (!hosted && (config.mode !== "desktop" || config.desktopBootstrapToken === undefined))
+    return yield* run;
   return yield* stopOnLauncherLoss(run);
 });
 

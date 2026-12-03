@@ -176,6 +176,17 @@ it.effect.each(["0.156.0", "0.156.1", "0.156.2", "0.157.0"])(
       expect((yield* h.installation.state).source).toBe("local");
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
+it.effect("prepares a managed hosted runtime even when a personal CLI is available", () =>
+  Effect.gen(function* () {
+    const h = yield* makeHarness({ local: { version: "0.156.1" } });
+    const executable = yield* h.installation.ensureManaged;
+    expect(executable.source).toBe("managed");
+    expect(h.downloads()).toBe(1);
+    expect(yield* h.installation.ensureManaged).toEqual(executable);
+    expect(h.downloads()).toBe(1);
+    expect(yield* h.fs.exists(h.localBinaryPath)).toBe(true);
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
 it.effect.each([
   { version: "0.128.9" },
   { version: "0.145.0" },

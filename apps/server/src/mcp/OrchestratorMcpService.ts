@@ -1229,9 +1229,12 @@ function turnItemText(item: OrchestrationV2TurnItem): string | null {
     case "web_search":
       return jsonText({ patterns: item.patterns, results: item.results });
     case "approval_request":
-      return [item.prompt ?? item.requestKind, item.reason]
-        .filter((line): line is string => line !== undefined)
-        .join("\n");
+      return jsonText({
+        requestKind: item.requestKind,
+        ...(item.prompt === undefined ? {} : { prompt: item.prompt }),
+        ...(item.reason === undefined ? {} : { reason: item.reason }),
+        ...(item.options === undefined ? {} : { options: item.options }),
+      });
     case "checkpoint":
       return jsonText(item.files);
     case "run_interrupt_request":
@@ -1290,6 +1293,7 @@ function timelineItem(input: {
   readonly maxChars: number;
   readonly textOffset?: number;
   readonly messagesByThreadId: ReadonlyMap<ThreadId, OrchestrationV2ThreadProjection["messages"]>;
+  readonly runtimeRequests: OrchestrationV2ThreadProjection["runtimeRequests"];
 }): OrchestratorMcpThreadTimelineItem {
   const itemText = turnItemText(input.row.item);
   const text = itemText === null ? null : withoutWebhookUrlToken(itemText);
@@ -1306,7 +1310,16 @@ function timelineItem(input: {
       : input.messagesByThreadId
           .get(input.row.sourceThreadId)
           ?.find((candidate) => candidate.id === messageId);
+  const requestId =
+    input.row.item.type === "approval_request" || input.row.item.type === "user_input_request"
+      ? input.row.item.requestId
+      : undefined;
+  const request = input.runtimeRequests.find((request) => request.id === requestId);
   return {
+    ...(requestId === undefined ? {} : { requestId }),
+    ...(request === undefined
+      ? {}
+      : { runtimeRequestStatus: request.status, responseCapability: request.responseCapability }),
     position: input.row.position,
     visibility: input.row.visibility,
     sourceThreadId: input.row.sourceThreadId,
@@ -3758,6 +3771,7 @@ const make = Effect.gen(function* () {
           row,
           maxChars,
           messagesByThreadId,
+          runtimeRequests: row.sourceThreadId === target.thread.id ? target.runtimeRequests : [],
           ...(input.itemId === undefined ? {} : { textOffset: input.textOffset ?? 0 }),
         })),
         newestFirst,

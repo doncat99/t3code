@@ -82,7 +82,9 @@ export function isProviderInstancePickerReady(entry: ProviderInstanceEntry): boo
 }
 
 export function isProviderInstancePickerVisible(entry: ProviderInstanceEntry): boolean {
-  return entry.enabled;
+  // Injected by a host runtime for its own model catalog. It is not a user-configured BYOK
+  // provider and must not appear in T3's ordinary model picker.
+  return entry.enabled && entry.instanceId !== ProviderInstanceId.make("hostDefault");
 }
 
 export function deriveProviderInstanceEntries(

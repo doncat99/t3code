@@ -12,6 +12,7 @@ import {
   ProviderInteractionMode,
   RuntimeRequestId,
   ProviderUserInputAnswers,
+  ProviderApprovalDecision,
   IsoDateTime,
   OrchestratorMcpFailure,
   OrchestrationV2DispatchCommandResult,
@@ -108,7 +109,9 @@ const QueueTool = Tool.make("t3_queue", {
     queueEntry,
     OrchestrationV2DispatchCommandResult,
   ]),
-}).annotate(Tool.Destructive, true);
+})
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.OpenWorld, true);
 
 const question = Schema.Struct({
   id: Schema.String,
@@ -146,6 +149,21 @@ const PendingRequestTool = Tool.make("t3_pending_request", {
 })
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, true);
+
+const RuntimeRequestResponseTool = Tool.make("t3_runtime_request_respond", {
+  ...commandTool,
+  description:
+    "Respond to a pending T3 runtime request by its native `requestId`. For approval prompts pass one of the offered `decision` values (accept, acceptForSession, acceptAlways, decline, cancel); for user questions pass structured `answers`. This dispatches T3's runtime-request.respond command.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    threadId: ThreadId,
+    requestId: RuntimeRequestId,
+    decision: Schema.optional(ProviderApprovalDecision),
+    feedback: Schema.optional(Schema.String),
+    answers: Schema.optional(ProviderUserInputAnswers),
+  }),
+  success: OrchestrationV2DispatchCommandResult,
+}).annotate(Tool.Destructive, true);
 
 const threadConfiguration = Schema.Struct({
   threadId: ThreadId,
@@ -263,6 +281,7 @@ export const ThreadToolkit = Toolkit.make(
   ThreadTransferTool,
   ThreadOrganizeTool,
   PendingRequestTool,
+  RuntimeRequestResponseTool,
   QueueTool,
   SubmitOutputTool,
 );

@@ -104,6 +104,19 @@ describe("deriveProviderInstanceConfigMap", () => {
 
     expect(merged[instanceId]).toBe(settings.providerInstances[instanceId]);
   });
+
+  it("does not let project overrides disable the host-managed Default", () => {
+    const hostedDefaultId = ProviderInstanceId.make("hostDefault");
+    const hostedDefault = { driver: ProviderDriverKind.make("codex"), enabled: true } as const;
+    const settings = settingsWith({
+      providerInstances: { [hostedDefaultId]: hostedDefault },
+      projectSettingsOverrides: {
+        [projectId]: { providerInstances: { [hostedDefaultId]: { enabled: false } } },
+      },
+    });
+
+    expect(deriveProviderInstanceConfigMap(settings)[hostedDefaultId]).toBe(hostedDefault);
+  });
 });
 
 describe("seedDevReplayInstance", () => {

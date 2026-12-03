@@ -562,7 +562,9 @@ it("readThread includes completed user input answers in activity text", async ()
     runs: [makeRun({ id: activeRunId, ordinal: 1, status: "completed" })],
     visibleTurnItems: [],
     providerTurns: [],
-    runtimeRequests: [],
+    runtimeRequests: [
+      { id: requestId, status: "pending", responseCapability: { type: "message" } },
+    ],
     messages: [],
     contextTransfers: [],
     subagents: [],
@@ -600,6 +602,27 @@ it("readThread includes completed user input answers in activity text", async ()
       answers: { choice: "red" },
       attachmentsByQuestionId: {},
     }),
+    {
+      position: 3,
+      visibility: "visible",
+      sourceThreadId: parentThreadId,
+      sourceItemId: TurnItemId.make("turn-item-mcp-approval"),
+      item: {
+        type: "approval_request",
+        runId: activeRunId,
+        status: "waiting",
+        title: "Permission",
+        requestId,
+        requestKind: "command",
+        prompt: "Run command?",
+        reason: "Changes files",
+        options: [
+          { decision: "accept", label: "Allow" },
+          { decision: "decline", label: "Deny" },
+        ],
+        updatedAt: now,
+      },
+    },
   ];
   const layer = layerOrchestratorService.pipe(
     Layer.provide(
@@ -653,6 +676,24 @@ it("readThread includes completed user input answers in activity text", async ()
       maxCharsPerItem: 5_000,
     });
     expect(pending.items[0]?.text).toBe(JSON.stringify(questions, null, 2));
+    expect(pending.items[0]?.requestId).toBe(requestId);
+    expect(pending.items[0]?.runtimeRequestStatus).toBe("pending");
+    expect(pending.items[0]?.responseCapability).toEqual({ type: "message" });
+    const approval = yield* service.readThread(makeScope(), {
+      threadId: parentThreadId,
+      view: "activity",
+      itemId: TurnItemId.make("turn-item-mcp-approval"),
+    });
+    expect(JSON.parse(approval.items[0]?.text ?? "{}")).toEqual({
+      requestKind: "command",
+      prompt: "Run command?",
+      reason: "Changes files",
+      options: [
+        { decision: "accept", label: "Allow" },
+        { decision: "decline", label: "Deny" },
+      ],
+    });
+    expect(approval.items[0]?.requestId).toBe(requestId);
 
     const completed = yield* service.readThread(makeScope(), {
       threadId: parentThreadId,

@@ -66,6 +66,7 @@ import * as CodexManagedTokenBroker from "../CodexManagedTokenBroker.ts";
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { HOSTED_DEFAULT_INSTANCE_ID, hostedDefaultEnvironment } from "../HostedDefault.ts";
 const decodeCodexSettings = Schema.decodeSync(CodexSettings);
 
 const DRIVER_KIND = ProviderDriverKind.make("codex");
@@ -170,7 +171,8 @@ export const CodexDriver: ProviderDriver<
     enabled,
     config,
   }) {
-    if (config.setupMode === "managed")
+    const hosted = instanceId === HOSTED_DEFAULT_INSTANCE_ID;
+    if (!hosted && config.setupMode === "managed")
       return yield* makeManagedCodexProvider({
         instanceId,
         displayName,
@@ -189,9 +191,14 @@ export const CodexDriver: ProviderDriver<
     const installation = yield* CodexInstallation.CodexInstallation;
     const modelCatalog = yield* ModelCatalog.ModelCatalog;
     const currentCatalog = modelCatalog.current(DRIVER_KIND);
+    const inheritedEnvironment = yield* HostProcess.Environment;
+    const driverEnvironment = hosted
+      ? hostedDefaultEnvironment(inheritedEnvironment)
+      : inheritedEnvironment;
+    const instanceEnvironment = hosted ? [] : environment;
     const processEnv = yield* mergeProviderInstanceEnvironment(
-      environment,
-      yield* HostProcess.Environment,
+      instanceEnvironment,
+      driverEnvironment,
     );
     const environmentHome = processEnv.CODEX_HOME;
     const homeConfig =
@@ -249,7 +256,7 @@ export const CodexDriver: ProviderDriver<
         instanceId,
         displayName,
         accentColor,
-        environment,
+        environment: instanceEnvironment,
         enabled,
         config: homeConfig,
       },
@@ -261,6 +268,7 @@ export const CodexDriver: ProviderDriver<
         compatibility: installation.compatibility,
       },
     ).pipe(
+      Effect.provideService(HostProcess.Environment, driverEnvironment),
       Effect.mapError(
         (cause) =>
           new ProviderDriverError({
@@ -279,7 +287,19 @@ export const CodexDriver: ProviderDriver<
         Effect.zipWith(
           checkCodexProviderStatus(effectiveConfig, undefined, processEnv),
           currentCatalog,
-          (draft, catalog) => stampIdentity(applyCodexModelCatalog(draft, catalog)),
+          (draft, catalog) =>
+            stampIdentity(
+              hosted
+                ? {
+                    ...draft,
+                    models: draft.models.filter((model) =>
+                      config.customModels.some(
+                        (entry) => (typeof entry === "string" ? entry : entry.slug) === model.slug,
+                      ),
+                    ),
+                  }
+                : applyCodexModelCatalog(draft, catalog),
+            ),
           { concurrent: true },
         ),
       ),
@@ -290,11 +310,13 @@ export const CodexDriver: ProviderDriver<
     const codexHelper = yield* makeCodexAppServerHelper().pipe(
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
     );
-    const checkUsageLimits = probeCodexUsageLimits({
-      helper: codexHelper,
-      codexSettings: effectiveConfig,
-      environment: processEnv,
-    }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+    const checkUsageLimits = hosted
+      ? undefined
+      : probeCodexUsageLimits({
+          helper: codexHelper,
+          codexSettings: effectiveConfig,
+          environment: processEnv,
+        }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
     const snapshotSettings = yield* makeProviderSnapshotSettingsSource(effectiveConfig);
     const snapshot = yield* makeManagedServerProvider<ProviderSnapshotSettings<CodexSettings>>({
       resolveMaintenance,
@@ -305,10 +327,11 @@ export const CodexDriver: ProviderDriver<
         Effect.zipWith(
           makePendingCodexProvider(settings.provider),
           currentCatalog,
-          (draft, catalog) => stampIdentity(applyCodexModelCatalog(draft, catalog)),
+          (draft, catalog) =>
+            stampIdentity(hosted ? draft : applyCodexModelCatalog(draft, catalog)),
         ),
       checkProvider,
-      checkUsageLimits,
+      ...(checkUsageLimits ? { checkUsageLimits } : {}),
       enrichSnapshot: ({ settings, snapshot, publishSnapshot }) =>
         resolveMaintenance().pipe(
           Effect.flatMap((maintenanceCapabilities) =>
@@ -417,7 +440,7 @@ export const CodexDriver: ProviderDriver<
         );
 
     // `codex login` and `codex logout` rewrite auth.json outside T3.
-    if (effectiveConfig.enabled) {
+    if (effectiveConfig.enabled && !hosted) {
       yield* fileSystem.watch(accountKey).pipe(
         Stream.filter((event) => pathService.basename(event.path) === "auth.json"),
         Stream.debounce(Duration.millis(250)),
@@ -441,7 +464,7 @@ export const CodexDriver: ProviderDriver<
       enabled,
       snapshot,
       snapshotForCwd,
-      consumeResetCredit,
+      ...(hosted ? {} : { consumeResetCredit }),
       orchestrationAdapter,
       textGeneration,
     } satisfies ProviderInstance;

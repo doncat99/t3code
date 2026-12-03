@@ -32,7 +32,7 @@ export const awaitLauncherLoss = Effect.fn("launcherWatch.awaitLauncherLoss")(fu
     const parentPid = getParentPid();
     return parentPid === launcherPid
       ? Effect.flatMap(Effect.sleep(interval), () => poll)
-      : Effect.logWarning("desktop launcher is gone; shutting down the backend", {
+      : Effect.logWarning("launcher is gone; shutting down the backend", {
           launcherPid,
           parentPid,
         });

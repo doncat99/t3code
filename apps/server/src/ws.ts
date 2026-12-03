@@ -33,6 +33,8 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { rpcInitialItems } from "./rpcInitialItems.ts";
 import { subscribeChatGptHandoff } from "./provider/CodexChatGptHandoff.ts";
+import { HOSTED_DEFAULT_INSTANCE_ID } from "@t3tools/contracts";
+import { refreshHostedDefault } from "./provider/ProviderInstanceRegistryHydration.ts";
 import {
   AcpRegistryOperationError,
   CommandId,
@@ -2651,6 +2653,22 @@ export const layerWsRpc = (
         [WS_METHODS.serverRefreshProviders]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
           Effect.fnUntraced(function* (input) {
+            if (input.hostedDefaultOnly === true) {
+              yield* refreshHostedDefault().pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new ProviderSetupError({
+                      instanceId: HOSTED_DEFAULT_INSTANCE_ID,
+                      operation: "refresh-hosted-default",
+                      detail: "The host Default model catalog could not be refreshed.",
+                      cause,
+                    }),
+                ),
+              );
+              return {
+                providers: yield* providerRegistry.refreshInstance(HOSTED_DEFAULT_INSTANCE_ID),
+              };
+            }
             if (input.modelCatalogOnly === true) {
               yield* providerRegistry.refreshModelCatalog;
               return { providers: [] };

@@ -1,4 +1,9 @@
 import {
+  AttachmentCreateUploadUrlInput,
+  AttachmentCreateUploadUrlResult,
+  ChatAttachment,
+  MessageId,
+  OrchestrationV2RunStatus,
   NonNegativeInt,
   OrchestratorMcpFailure,
   OrchestratorMcpThreadListResult,
@@ -26,6 +31,10 @@ import * as References from "effect/References";
 import * as Runtime from "effect/Runtime";
 import * as Schema from "effect/Schema";
 import * as Stdio from "effect/Stdio";
+import * as HttpBody from "effect/http/HttpBody";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Stream from "effect/Stream";
 import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
 
@@ -54,6 +63,8 @@ const TERMINAL_RUN_STATUSES = new Set<OrchestratorMcpThreadRun["status"]>([
 ]);
 const READ_PAGE_LIMIT = 100;
 const READ_ITEM_MAX_CHARS = 20_000;
+const decodeAttachmentUploadInput = Schema.decodeUnknownEffect(AttachmentCreateUploadUrlInput);
+const decodeChatAttachment = Schema.decodeEffect(ChatAttachment);
 const TITLE_MAX_CHARS = 80;
 
 export class ThreadServerNotRunningError extends Schema.TaggedError<ThreadServerNotRunningError>()(
@@ -256,7 +267,7 @@ export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function*
     readonly json: boolean;
     readonly clientLabel?: string;
   },
-  run: (tools: ThreadTools) => Effect.Effect<A, E, R>,
+  run: (tools: ThreadTools, origin: string) => Effect.Effect<A, E, R>,
 ) {
   const logLevel = yield* GlobalFlag.LogLevel;
   const config = yield* resolveCliAuthConfig(flags, logLevel, { quietLogs: flags.json });
@@ -285,7 +296,7 @@ export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function*
       authorization: `Bearer ${issued.token}`,
       clientName: "t3-thread-cli",
     }).pipe(Effect.mapError((cause) => new ThreadServerUnreachableError({ origin, cause })));
-    return yield* run(makeThreadTools(session, origin));
+    return yield* run(makeThreadTools(session, origin), origin);
   }).pipe(
     Effect.scoped,
     Effect.provideService(References.MinimumLogLevel, minimumLogLevel),
@@ -981,7 +992,112 @@ const threadListCommand = Command.make("list", {
   ),
 );
 
+export const withLaunchAttachments = Effect.fn("cli.thread.withLaunchAttachments")(function* <
+  A,
+  E,
+  R,
+>(
+  tools: ThreadTools,
+  origin: string,
+  files: ReadonlyArray<{ path: string; name?: string }>,
+  launch: (attachments: ReadonlyArray<ChatAttachment>) => Effect.Effect<A, E, R>,
+) {
+  if (files.length > 8)
+    return yield* new ThreadUsageError({ detail: "At most 8 attachments can be sent." });
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const http = yield* HttpClient.HttpClient;
+  const pending: string[] = [];
+  let claimed = false;
+  return yield* Effect.gen(function* () {
+    const attachments: ChatAttachment[] = [];
+    for (const file of files) {
+      const filename = yield* expandHomePath(file.path);
+      const imageMime: Record<string, string> = {
+        ".png": "image/png",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".gif": "image/gif",
+        ".webp": "image/webp",
+      };
+      const mimeType =
+        imageMime[path.extname(file.name ?? filename).toLowerCase()] ?? "application/octet-stream";
+      const type = mimeType.startsWith("image/") ? "image" : "file";
+      const stat = yield* fs.stat(filename);
+      const upload = yield* decodeAttachmentUploadInput({
+        type,
+        name: file.name ?? path.basename(filename),
+        mimeType,
+        sizeBytes: Number(stat.size),
+      }).pipe(
+        Effect.mapError(
+          () => new ThreadUsageError({ detail: `Invalid attachment size or name: ${filename}` }),
+        ),
+      );
+      if (stat.type !== "File")
+        return yield* new ThreadUsageError({ detail: `Attachment is not a file: ${filename}` });
+      const chunks = yield* fs
+        .stream(filename, { bytesToRead: upload.sizeBytes + 1 })
+        .pipe(Stream.runCollect);
+      const bytes = new Uint8Array(chunks.reduce((size, chunk) => size + chunk.byteLength, 0));
+      let offset = 0;
+      for (const chunk of chunks) {
+        bytes.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+      if (bytes.byteLength !== upload.sizeBytes)
+        return yield* new ThreadUsageError({
+          detail: `Attachment changed while reading: ${filename}`,
+        });
+      const prepared = yield* tools.call(
+        "t3_attachment_prepare_upload",
+        { upload },
+        AttachmentCreateUploadUrlResult,
+      );
+      pending.push(prepared.attachmentId);
+      const response = yield* http.execute(
+        HttpClientRequest.post(`${origin}${prepared.relativeUrl}`).pipe(
+          HttpClientRequest.setBody(HttpBody.uint8Array(bytes, upload.mimeType)),
+        ),
+      );
+      if (response.status !== 204)
+        return yield* new ThreadToolFailedError({
+          tool: "t3_attachment_prepare_upload",
+          detail: `Attachment upload failed (${response.status}).`,
+        });
+      attachments.push(yield* decodeChatAttachment({ ...upload, type, id: prepared.attachmentId }));
+    }
+    const result = yield* launch(attachments);
+    claimed = true;
+    return result;
+  }).pipe(
+    Effect.ensuring(
+      Effect.suspend(() =>
+        claimed
+          ? Effect.void
+          : Effect.forEach(pending, (attachmentId) =>
+              tools
+                .call("t3_attachment_discard", { attachmentId }, Schema.Struct({}))
+                .pipe(Effect.ignore({ log: true })),
+            ).pipe(Effect.asVoid),
+      ),
+    ),
+  );
+});
+
+const attachmentFlags = {
+  attachmentName: Flag.String("attachment-name").pipe(
+    Flag.withDescription("Original filenames in --attach order. Supply one for every attachment."),
+    Flag.atLeast(0),
+  ),
+  attach: Flag.String("attach").pipe(
+    Flag.withDescription("Attach a local file. Repeat for up to 8 files."),
+    Flag.atLeast(0),
+  ),
+};
+
 const threadStartCommand = Command.make("start", {
+  ...attachmentFlags,
   ...projectLocationFlags,
   project: Argument.String("project").pipe(
     Argument.withDescription("Project id or a path inside the project, such as ."),
@@ -1028,6 +1144,11 @@ const threadStartCommand = Command.make("start", {
   Command.withDescription("Start a thread in a project and print its id."),
   Command.withHandler((flags) =>
     Effect.gen(function* () {
+      if (flags.attachmentName.length > 0 && flags.attachmentName.length !== flags.attach.length) {
+        return yield* new ThreadUsageError({
+          detail: "Supply one --attachment-name per --attach.",
+        });
+      }
       const message = yield* readMessageArgument(flags.message);
       const output = yield* readOutputSchema(flags.outputSchema);
       const workspaceStrategy = yield* launchWorkspaceStrategy(flags);
@@ -1037,21 +1158,33 @@ const threadStartCommand = Command.make("start", {
       ).pipe(Effect.mapError(() => new ThreadUsageError({ detail: "The title is empty." })));
       yield* withThreadTools(
         flags,
-        Effect.fn("cli.thread.start")(function* (tools) {
+        Effect.fn("cli.thread.start")(function* (tools, origin) {
           const project = yield* resolveProject(tools, flags.project);
-          const launched = yield* tools.call(
-            "t3_thread_launch",
-            {
-              projectId: project.id,
-              title,
-              ...(flags.generateTitle ? { generateTitle: true } : {}),
-              message,
-              ...output,
-              ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
-              ...(modelSelection === undefined ? {} : { modelSelection }),
-            },
-            ThreadLaunchResult,
-          );
+          const launched = yield* withLaunchAttachments(
+            tools,
+            origin,
+            flags.attach.map((path, index) => ({
+              path,
+              ...(flags.attachmentName[index] !== undefined
+                ? { name: flags.attachmentName[index] }
+                : {}),
+            })),
+            (attachments) =>
+              tools.call(
+                "t3_thread_launch",
+                {
+                  projectId: project.id,
+                  ...(attachments.length ? { attachments } : {}),
+                  title,
+                  ...(flags.generateTitle ? { generateTitle: true } : {}),
+                  message,
+                  ...output,
+                  ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
+                  ...(modelSelection === undefined ? {} : { modelSelection }),
+                },
+                ThreadLaunchResult,
+              ),
+          ).pipe(Effect.provide(FetchHttpClient.layer));
           if (flags.wait && launched.runId !== null) {
             if (!flags.json) yield* Console.error(`Thread ${launched.threadId}`);
             return yield* finishRun(tools, {
@@ -1069,6 +1202,7 @@ const threadStartCommand = Command.make("start", {
 );
 
 const threadSendCommand = Command.make("send", {
+  ...attachmentFlags,
   ...projectLocationFlags,
   thread: threadArgument,
   message: messageArgument,
@@ -1081,19 +1215,58 @@ const threadSendCommand = Command.make("send", {
   ),
   Command.withHandler((flags) =>
     Effect.gen(function* () {
+      if (flags.attachmentName.length > 0 && flags.attachmentName.length !== flags.attach.length) {
+        return yield* new ThreadUsageError({
+          detail: "Supply one --attachment-name per --attach.",
+        });
+      }
+      if (flags.attach.length && Option.isSome(flags.outputSchema)) {
+        return yield* new ThreadUsageError({
+          detail: "Attachments cannot be combined with --output-schema.",
+        });
+      }
       const threadId = yield* decodeThreadId(flags.thread);
       const message = yield* readMessageArgument(flags.message);
       const output = yield* readOutputSchema(flags.outputSchema);
       yield* withThreadTools(
         flags,
-        Effect.fn("cli.thread.send")(function* (tools) {
+        Effect.fn("cli.thread.send")(function* (tools, origin) {
           // Work already running when this is sent is not this message's to wait for.
           const followWakes = flags.wait ? yield* threadIsIdle(tools, threadId) : false;
-          const sent = yield* tools.call(
-            "t3_thread_send",
-            { threadId, message, mode: "queue", ...output },
-            OrchestratorMcpThreadSendResult,
-          );
+          const sent = yield* withLaunchAttachments(
+            tools,
+            origin,
+            flags.attach.map((path, index) => ({
+              path,
+              ...(flags.attachmentName[index] !== undefined
+                ? { name: flags.attachmentName[index] }
+                : {}),
+            })),
+            (attachments) =>
+              attachments.length
+                ? tools
+                    .call(
+                      "t3_thread_send_attachments",
+                      { threadId, message, attachments },
+                      Schema.Struct({
+                        threadId: ThreadId,
+                        messageId: MessageId,
+                        runId: RunId,
+                        status: OrchestrationV2RunStatus,
+                      }),
+                    )
+                    .pipe(
+                      Effect.map((result) => ({
+                        ...result,
+                        delivery: result.status === "queued" ? "queued" : "started",
+                      })),
+                    )
+                : tools.call(
+                    "t3_thread_send",
+                    { threadId, message, mode: "queue", ...output },
+                    OrchestratorMcpThreadSendResult,
+                  ),
+          ).pipe(Effect.provide(FetchHttpClient.layer));
           if (flags.wait) {
             return yield* finishRun(tools, {
               threadId,
