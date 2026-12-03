@@ -2,6 +2,7 @@ import { type ServerLifecycleWelcomePayload } from "@t3tools/contracts";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
   Outlet,
+  retainSearchParams,
   Link,
   redirect,
   createRootRoute,
@@ -60,12 +61,16 @@ import { isLocalEnvironmentDisabled } from "../localEnvironment";
 import { useAtomValue } from "@effect/atom-react";
 import { primaryServerConfigAtom, primaryServerWelcomeAtom } from "../state/server";
 import { readProject } from "../state/entities";
+import { ConversationLayoutContext, readConversationLayout } from "../conversationLayout";
+import { validateConversationRouteSearch } from "../components/chat/conversationHost.logic";
 
 import { getDesktopSnapShotBridge } from "../lib/desktopSnapShot";
 import { isChunkLoadError } from "../lib/chunkReloadGuard";
 import { shouldResumeSnapShotSetupOnStartup } from "../lib/snapShotSetupResume";
 
 export const Route = createRootRoute({
+  validateSearch: validateConversationRouteSearch,
+  search: { middlewares: [retainSearchParams(["layout", "parentOrigin"])] },
   beforeLoad: async ({ location }) => {
     // Guest links open on the owner's tunnel host in a browser with no T3 session, and must
     // not trigger pairing or an environment connection.
@@ -156,6 +161,7 @@ function RootRouteView() {
 }
 
 function RootRouteBranch() {
+  const [conversationLayout] = useState(() => readConversationLayout(window.location.search));
   const pathname = useLocation({ select: (location) => location.pathname });
   const { authGateState } = Route.useRouteContext();
   const primaryEnvironmentAuthenticated = authGateState.status === "authenticated";
@@ -217,13 +223,19 @@ function RootRouteBranch() {
       {import.meta.env.DEV && primaryEnvironmentAuthenticated ? <DevReplayHost /> : null}
     </>
   );
+  const conversationShell = (
+    <AppSidebarLayout showSidebar={!isWelcome && conversationLayout === "workbench"}>
+      <Outlet />
+    </AppSidebarLayout>
+  );
   const appShell = (
-    <CommandPalette>
-      {/* Setup starts with an empty workspace, so the Welcome page has no thread list. */}
-      <AppSidebarLayout showSidebar={!isWelcome}>
-        <Outlet />
-      </AppSidebarLayout>
-    </CommandPalette>
+    <ConversationLayoutContext value={conversationLayout}>
+      {conversationLayout === "workbench" ? (
+        <CommandPalette>{conversationShell}</CommandPalette>
+      ) : (
+        conversationShell
+      )}
+    </ConversationLayoutContext>
   );
 
   return (

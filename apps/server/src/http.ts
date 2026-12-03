@@ -1,3 +1,4 @@
+import { hostFrameHeaders } from "./hostFrame.ts";
 import * as Mime from "effect/http/Mime";
 import {
   AuthOrchestrationOperateScope,
@@ -680,12 +681,6 @@ const streamStaticFile = (file: FileSystem.File, size: bigint) =>
     }),
   );
 
-// The app can approve agents and start threads in one click, so no other site may frame it.
-const SPA_FRAME_HEADERS = {
-  "Content-Security-Policy": "frame-ancestors 'none'",
-  "X-Frame-Options": "DENY",
-};
-
 const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
   function* (immutableBuildAssets: ReadonlySet<string>) {
     const request = yield* HttpServerRequest.HttpServerRequest;
@@ -786,7 +781,7 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
     };
     const headers: Record<string, string> = {
       "Cache-Control": cacheControl,
-      ...(isHtml ? SPA_FRAME_HEADERS : {}),
+      ...(isHtml ? hostFrameHeaders(config.hostFrameOrigin) : {}),
       ...validators(fileInfo),
     };
     const etag = headers.ETag;
@@ -823,7 +818,7 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
       return HttpServerResponse.uint8Array(bytes, {
         headers: {
           "Cache-Control": cacheControl,
-          ...(isHtml ? SPA_FRAME_HEADERS : {}),
+          ...(isHtml ? hostFrameHeaders(config.hostFrameOrigin) : {}),
           ...validators({ ...info, size: ByteSize.bytes(bytes.byteLength) }),
         },
         contentType,

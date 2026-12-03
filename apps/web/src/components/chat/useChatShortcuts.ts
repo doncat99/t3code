@@ -31,6 +31,7 @@ const SIDE_CHAT_PANE_COMMANDS: ReadonlySet<KeybindingCommand> = new Set([
 
 interface ChatShortcutsInput {
   readonly enabled: boolean;
+  readonly workbench?: boolean;
   /**
    * A side chat inside another chat leaves the window to the outer chat. It listens on its
    * side chat pane, around `composerElement`: find and Escape closing it anywhere in the pane,
@@ -97,6 +98,7 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
       context: shortcutContext,
     });
     if (!command || (inSideChatPane && !SIDE_CHAT_PANE_COMMANDS.has(command))) return;
+    if (input.workbench === false && !isConversationShortcut(command)) return;
     const run =
       input.commands[command] ??
       composerShortcutCommands(input.composerRef, input.branchToolbarRef)[command] ??
@@ -160,4 +162,19 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
       target.removeEventListener("keydown", onKeyDown);
     };
   }, [composerElement, embedded]);
+}
+
+function isConversationShortcut(command: KeybindingCommand): boolean {
+  return (
+    command === "chat.find" ||
+    command === "thread.stop" ||
+    command === "thread.steerQueuedMessage" ||
+    command === "thread.editQueuedMessage" ||
+    command === "thread.copyReference" ||
+    command === "modelPicker.toggle" ||
+    command === "composer.effort" ||
+    command === "composer.mode" ||
+    command === "composer.increaseEffort" ||
+    command === "composer.decreaseEffort"
+  );
 }

@@ -1,3 +1,4 @@
+import { hostFrameHeaders } from "../hostFrame.ts";
 import * as NetService from "@t3tools/shared/Net";
 import { isWildcardHost, normalizeHostname } from "@t3tools/shared/hostClassification";
 import {
@@ -141,6 +142,14 @@ const EnvServerConfig = Config.all({
   host: Config.String("T3CODE_HOST").pipe(Config.option, Config.map(Option.getOrUndefined)),
   t3Home: Config.String("T3CODE_HOME").pipe(Config.option, Config.map(Option.getOrUndefined)),
   devUrl: Config.URL("VITE_DEV_SERVER_URL").pipe(Config.option, Config.map(Option.getOrUndefined)),
+  hostFrameOrigin: Config.String("T3CODE_HOST_FRAME_ORIGIN").pipe(
+    Config.option,
+    Config.map((option) => {
+      const origin = Option.getOrUndefined(option);
+      hostFrameHeaders(origin);
+      return origin;
+    }),
+  ),
   devAllowedOrigins: Config.String("T3CODE_DEV_ALLOWED_ORIGINS").pipe(
     Config.withDefault(""),
     Config.map((value) =>
@@ -538,6 +547,7 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     devUrl,
     ...(devAuthToken === undefined ? {} : { devAuthToken }),
     devAllowedOrigins: env.devAllowedOrigins,
+    ...(env.hostFrameOrigin === undefined ? {} : { hostFrameOrigin: env.hostFrameOrigin }),
     noBrowser,
     startupPresentation,
     desktopBootstrapToken,

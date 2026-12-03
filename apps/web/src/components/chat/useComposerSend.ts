@@ -1,3 +1,4 @@
+import { readConversationHostContext } from "./conversationHost";
 import * as Equal from "effect/Equal";
 import { msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -1151,12 +1152,25 @@ export function useComposerSend(input: ComposerSendInput) {
     );
     const messageIdForSend = newMessageId();
     const messageCreatedAt = new Date().toISOString();
+    let hostContext: string | null;
+    try {
+      hostContext = await readConversationHostContext(threadIdForSend);
+    } catch (error) {
+      setThreadError(
+        threadIdForSend,
+        error instanceof Error ? error.message : m(msg("Business context is unavailable.")),
+      );
+      return;
+    }
+    if (!isCurrentRouteThread()) return;
     const outgoingMessageText = formatOutgoingPrompt({
       provider: ctxSelectedProvider,
       model: ctxSelectedModel,
       models: ctxSelectedProviderModels,
       effort: ctxSelectedPromptEffort,
-      text: messageTextForSend || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
+      text: hostContext
+        ? `${messageTextForSend || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT}\n\n<ontoscience-context>\n${hostContext}\n</ontoscience-context>`
+        : messageTextForSend || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
     });
     if (
       isCurrentRouteThread() &&

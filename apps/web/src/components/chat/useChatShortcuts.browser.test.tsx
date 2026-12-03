@@ -55,6 +55,7 @@ function Launcher(props: { keys: string; received: string[] }) {
 // The chat's shortcut listener registers when the chat mounts, so a launcher that opens
 // later registers after it. Tests mount the chat first and add the launcher by rerendering.
 function Chat(props: {
+  workbench?: boolean;
   composerKeys: string[];
   launcher?: { keys: string; received: string[] };
   finds?: string[];
@@ -63,6 +64,7 @@ function Chat(props: {
 }) {
   useChatShortcuts({
     enabled: true,
+    ...(props.workbench === undefined ? {} : { workbench: props.workbench }),
     keybindings: [ctrl("f", "chat.find")],
     scriptKeybindings: props.scriptKeybindings ?? [],
     getShortcutContext: () => shortcutContext,
@@ -453,4 +455,27 @@ it("leaves project-script shortcuts alone inside a keybinding capture field", as
   await userEvent.click(screen.getByRole("button", { name: "Outside" }));
   await userEvent.keyboard("{Control>}{Shift>}Y{/Shift}{/Control}");
   expect(scriptsRan).toEqual(["script.build.run"]);
+});
+
+it("business conversation keeps find but blocks project script shortcuts", async () => {
+  const finds: string[] = [];
+  const scriptsRan: string[] = [];
+  const scriptKeybindings = [ctrl("r", "script.build.run")];
+  await using screen = await render(
+    <>
+      <button type="button">Outside</button>
+      <Chat
+        workbench={false}
+        composerKeys={[]}
+        finds={finds}
+        scriptKeybindings={scriptKeybindings}
+        scriptsRan={scriptsRan}
+      />
+    </>,
+    options,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Outside" }));
+  await userEvent.keyboard("{Control>}r{/Control}{Control>}f{/Control}");
+  expect(scriptsRan).toEqual([]);
+  expect(finds).toEqual(["main"]);
 });

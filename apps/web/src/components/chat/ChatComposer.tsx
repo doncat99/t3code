@@ -1,3 +1,4 @@
+import { useConversationLayout } from "../../conversationLayout";
 import { copySnapshot } from "./copySnapshot";
 import { VoiceInputSetup } from "./VoiceInputSetup";
 import { useComposerTypingGuard } from "./useComposerTypingGuard";
@@ -1091,6 +1092,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         runtimeModeCeilingDenial ??
         (multipleModelSelections === null ? providerSendBlockReason : null)));
   const isSendDisabled = sendDisabledReason !== null;
+  const workbench = useConversationLayout() === "workbench";
   const selectedProviderStatus = selectedProviderEntry?.snapshot ?? null;
   const selectedProviderSkills = selectedProviderStatus
     ? resolveProviderSkillsForCwd(selectedProviderStatus, gitCwd)
@@ -1101,7 +1103,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const { refresh: refreshWorkspaceSnapshotOnTyping, scanning: workspaceSkillsScanning } =
     useProviderWorkspaceSnapshotRefresh({
       environmentId,
-      gitCwd,
+      gitCwd: workbench ? gitCwd : null,
       instanceId: selectedProviderEntry?.instanceId,
     });
 
@@ -1277,7 +1279,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     isLoading: isComposerMenuLoading,
     emptyState: composerMenuEmptyState,
   } = useComposerMenuItems({
-    composerTrigger,
+    composerTrigger:
+      workbench || composerTrigger?.kind === "slash-command" ? composerTrigger : null,
     environmentId,
     linkedEnvironments,
     gitCwd,
@@ -1290,15 +1293,19 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     freshSessionAvailable: props.onFreshSession !== undefined,
     compactSlashCommandAvailable,
     selectedProvider,
-    selectedProviderSkills,
-    selectedProviderSlashCommands,
-    showSkillsInSlashMenu: settings.showSkillsInSlashMenu,
+    selectedProviderSkills: workbench ? selectedProviderSkills : NO_PROVIDER_SKILLS,
+    selectedProviderSlashCommands: workbench
+      ? selectedProviderSlashCommands
+      : NO_PROVIDER_SLASH_COMMANDS,
+    showSkillsInSlashMenu: workbench && settings.showSkillsInSlashMenu,
     workspaceSkillsScanning,
     questionAttachmentTarget,
     modelMentions: { instanceEntries: providerInstanceEntries, modelOptionsByInstance },
   });
 
-  const composerMenuOpen = Boolean(composerTrigger);
+  const composerMenuOpen = Boolean(
+    composerTrigger && (workbench || composerTrigger.kind === "slash-command"),
+  );
   const composerMenuSearchKey = composerTrigger
     ? `${composerSuggestionListId}:${composerTrigger.kind}:${composerTrigger.query.trim().toLowerCase()}`
     : null;

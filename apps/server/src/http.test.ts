@@ -366,7 +366,10 @@ describe("untraced requests", () => {
 
 const layerFileResponse = Layer.mergeAll(NodeHttpPlatform.layer, NodeServices.layer);
 
-const makeStaticRequest = Effect.fn("HttpTest.makeStaticRequest")(function* (staticDir: string) {
+const makeStaticRequest = Effect.fn("HttpTest.makeStaticRequest")(function* (
+  staticDir: string,
+  hostFrameOrigin?: string,
+) {
   const config = yield* ServerConfig.ServerConfig;
   const fileSystem = yield* FileSystem.FileSystem;
   const layerApp = Layer.merge(
@@ -376,7 +379,13 @@ const makeStaticRequest = Effect.fn("HttpTest.makeStaticRequest")(function* (sta
   // HttpRouter.serve prefers outer services; inject the test FileSystem between it and NodeHttpServer.layerTest.
   const services = yield* Layer.build(
     HttpRouter.serve(layerApp, { disableListenLog: true }).pipe(
-      Layer.provideMerge(ServerConfig.layer({ ...config, staticDir })),
+      Layer.provideMerge(
+        ServerConfig.layer({
+          ...config,
+          staticDir,
+          ...(hostFrameOrigin === undefined ? {} : { hostFrameOrigin }),
+        }),
+      ),
       Layer.provideMerge(Layer.succeed(FileSystem.FileSystem, fileSystem)),
       Layer.provideMerge(NodeHttpServer.layerTest),
     ),
@@ -391,6 +400,27 @@ it.layer(
     Layer.provideMerge(NodeServices.layer),
   ),
 )("static HTTP responses", (it) => {
+  it.effect("serves the complete workbench only inside its explicitly trusted host", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const staticDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-host-frame-" });
+      yield* fs.writeFileString(
+        path.join(staticDir, "index.html"),
+        "<html>native workbench</html>",
+      );
+      const request = yield* makeStaticRequest(staticDir, "http://127.0.0.1:4100");
+      for (const route of ["/", "/threads/example", "/settings/providers"]) {
+        const response = yield* request(route);
+        expect(response.status).toBe(200);
+        expect(response.headers["content-security-policy"]).toBe(
+          "frame-ancestors http://127.0.0.1:4100",
+        );
+        expect(response.headers["x-frame-options"]).toBeUndefined();
+      }
+    }),
+  );
+
   it.effect("revalidates non-HTML files and returns changed contents", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
