@@ -9,6 +9,7 @@ import {
   TrimmedNonEmptyString,
   ModelSelection,
   RuntimeMode,
+  ThreadToolOverrides,
   ProviderInteractionMode,
   RuntimeRequestId,
   ProviderUserInputAnswers,
@@ -170,6 +171,7 @@ const threadConfiguration = Schema.Struct({
   modelSelection: ModelSelection,
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
+  toolOverrides: Schema.optional(ThreadToolOverrides),
 });
 const ThreadConfigureTool = Tool.make("t3_thread_configure", {
   ...commandTool,

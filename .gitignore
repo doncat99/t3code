@@ -51,3 +51,9 @@ node_modules/
 .pnpm-store/
 
 /packages/ssh/.ssh-launcher-test-*/
+
+# Embeddable Electron/native browser build outputs.
+/apps/desktop/dist-browser-host/
+/apps/desktop/dist-browser-client/
+
+/apps/desktop/dist-snapshot-host/

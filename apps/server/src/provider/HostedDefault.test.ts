@@ -67,7 +67,15 @@ describe("HostedDefault", () => {
         }).pipe(
           Effect.provideService(HostProcess.Environment, { T3CODE_HOSTED_DEFAULT: manifest }),
           Effect.provide(
-            ServerSettingsService.layerTest({ providerInstances: { [personalId]: personal } }),
+            Layer.merge(
+              ServerSettingsService.layerTest({ providerInstances: { [personalId]: personal } }),
+              Layer.mock(CodexInstallation.CodexInstallation)({
+                managedDirectory: `${root}/managed/codex`,
+                ensureManaged: Effect.die(
+                  "Explicit host binary must not trigger managed installation",
+                ),
+              }),
+            ),
           ),
         );
         expect(reconciliations).toBe(3);

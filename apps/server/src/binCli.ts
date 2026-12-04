@@ -22,6 +22,8 @@ import { sharedServerCommandFlags } from "./cli/config.ts";
 import { projectCommand } from "./cli/project.ts";
 import { feedbackCommand } from "./cli/feedback.ts";
 import { threadCommand } from "./cli/thread.ts";
+import { hostRpcCommand } from "./cli/hostRpc.ts";
+import { hostMediaCommand } from "./cli/hostMedia.ts";
 import { hostCallCommand } from "./cli/hostCall.ts";
 import { hostProvidersCommand } from "./cli/hostProviders.ts";
 import { hostTokenCommand } from "./cli/hostToken.ts";
@@ -97,6 +99,8 @@ export const makeCli = ({ cloudEnabled = hasCloudPublicConfig } = {}) =>
       projectCommand,
       threadCommand,
       hostCallCommand,
+      hostRpcCommand,
+      hostMediaCommand,
       hostProvidersCommand,
       hostTokenCommand,
       feedbackCommand,

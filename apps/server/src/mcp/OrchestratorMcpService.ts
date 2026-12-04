@@ -1252,15 +1252,32 @@ function turnItemText(item: OrchestrationV2TurnItem): string | null {
     case "thread_created":
       return `Created thread ${item.targetThreadId} with ${item.targetProviderInstanceId} (${item.targetModel}).`;
     case "secret_request":
-      return `Asked the user for ${item.label}: ${item.secretStatus}.`;
+      return jsonText({
+        label: item.label,
+        reason: item.reason,
+        url: item.url,
+        placeholder: item.placeholder,
+        fields: item.fields,
+        status: item.secretStatus,
+      });
     case "feedback_request":
       return `Asked the user to approve a ${item.preview.kind} report about ${item.preview.subject} for the T3 team: ${item.feedbackStatus}.`;
     case "handoff_request":
-      return `Asked the user to move this thread${item.label === undefined ? "" : ` to ${item.label}`}: ${item.handoffStatus}.`;
+      return jsonText({
+        label: item.label,
+        environmentId: item.environmentId,
+        status: item.handoffStatus,
+      });
     case "link_request":
-      return item.linkStatus === "linked"
-        ? `Linked ${item.linkedLabel ?? item.url ?? "an environment"} (${item.linkedAccess}).`
-        : `Asked the user to link ${item.url ?? "an environment"}: ${item.linkStatus}.`;
+      return jsonText({
+        label: item.label,
+        reason: item.reason,
+        url: item.url,
+        environmentId: item.environmentId,
+        requestedAccess: item.requestedAccess,
+        status: item.linkStatus,
+        failure: item.failure,
+      });
     case "subagent":
       return item.result ?? item.progress ?? item.prompt;
     case "dynamic_tool":

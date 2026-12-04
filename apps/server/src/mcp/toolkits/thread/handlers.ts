@@ -267,6 +267,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           modelSelection: thread.modelSelection,
           runtimeMode: thread.runtimeMode,
           interactionMode: thread.interactionMode,
+          ...(thread.toolOverrides === undefined ? {} : { toolOverrides: thread.toolOverrides }),
         };
       }),
     ),

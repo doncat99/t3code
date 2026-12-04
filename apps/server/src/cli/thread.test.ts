@@ -1099,3 +1099,60 @@ it.effect.each(["running", "queued"] as const)(
       ),
     ),
 );
+
+it.effect.each(["auto", "queue", "steer", "restart"] as const)(
+  "send delegates explicit %s delivery to orchestration",
+  (mode) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-send-mode-" });
+      yield* persistServerRuntimeState({
+        path: path.join(baseDir, "userdata", "server-runtime.json"),
+        state: yield* makePersistedServerRuntimeState({
+          config: { host: "127.0.0.1", devUrl: undefined },
+          port: 3773,
+        }),
+      });
+      const sent: Array<{ tool: string; args: Record<string, unknown> }> = [];
+      using _session = vi.spyOn(McpBridge, "mcpToolSession").mockReturnValue(
+        Effect.succeed({
+          call: (tool, args) => {
+            sent.push({ tool, args });
+            return Effect.succeed({
+              structuredContent: {
+                threadId,
+                messageId: "message-mode",
+                runId,
+                status: "running",
+                delivery: "started",
+              },
+            });
+          },
+        }),
+      );
+      yield* Command.runWith(threadCommand, { version: "0.0.0" })([
+        "send",
+        threadId,
+        "Adjust direction",
+        "--mode",
+        mode,
+        "--json",
+        "--base-dir",
+        baseDir,
+      ]);
+      assert.deepStrictEqual(sent, [
+        { tool: "t3_thread_send", args: { threadId, message: "Adjust direction", mode } },
+      ]);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          NetService.layer,
+          ConfigProvider.layer(ConfigProvider.fromEnv({ env: { T3CODE_PORT: "3773" } })),
+        ),
+      ),
+    ),
+);

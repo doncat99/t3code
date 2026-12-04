@@ -760,11 +760,32 @@ function probeGlobalShortcut(accelerator: string): DesktopSnapShotShortcutAvaila
   }
 }
 
-export const make = Effect.gen(function* () {
-  const environment = yield* DesktopEnvironment.DesktopEnvironment;
-  const permissions = yield* MacPermissions.MacPermissions;
-  const clientSettings = yield* DesktopClientSettings.DesktopClientSettings;
-  const desktopWindow = yield* DesktopWindow.DesktopWindow;
+export type SnapShotHost = {
+  environment: Pick<
+    DesktopEnvironment.DesktopEnvironment["Service"],
+    | "platform"
+    | "stateDir"
+    | "linuxDesktopEntryName"
+    | "isPackaged"
+    | "resourcesPath"
+    | "appRoot"
+    | "linuxApplicationsDir"
+    | "displayName"
+  >;
+  permissions: MacPermissions.MacPermissions["Service"];
+  clientSettings: Pick<DesktopClientSettings.DesktopClientSettings["Service"], "get">;
+  desktopWindow: Pick<
+    DesktopWindow.DesktopWindow["Service"],
+    "dispatchSnapShotEvent" | "prepareCaptureReveal" | "activate"
+  >;
+};
+
+export const makeForHost = Effect.fn("desktop.snapShot.makeForHost")(function* ({
+  environment,
+  permissions,
+  clientSettings,
+  desktopWindow,
+}: SnapShotHost) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const random = yield* SecureRandom.SecureRandom;
@@ -778,10 +799,8 @@ export const make = Effect.gen(function* () {
   });
   const snapshotMutex = yield* Semaphore.make(1);
   const configurationMutex = yield* Semaphore.make(1);
-  const context = yield* Effect.context<
-    DesktopEnvironment.DesktopEnvironment | DesktopWindow.DesktopWindow
-  >();
-  const runPromise = Effect.runPromiseWith(context);
+  const services = yield* Effect.context<never>();
+  const runPromise = Effect.runPromiseWith(services);
   const captureDirectory = path.join(environment.stateDir, "snap-shots");
   const linuxAppId = environment.linuxDesktopEntryName.replace(/\.desktop$/, "");
   const home = yield* HostProcess.HomeDirectory;
@@ -1805,6 +1824,15 @@ export const make = Effect.gen(function* () {
         ),
       );
     }),
+  });
+});
+
+export const make = Effect.gen(function* () {
+  return yield* makeForHost({
+    environment: yield* DesktopEnvironment.DesktopEnvironment,
+    permissions: yield* MacPermissions.MacPermissions,
+    clientSettings: yield* DesktopClientSettings.DesktopClientSettings,
+    desktopWindow: yield* DesktopWindow.DesktopWindow,
   });
 });
 

@@ -2,7 +2,6 @@ import {
   AuthOrchestrationReadScope,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   ORCHESTRATION_PROTOCOL_VERSION,
-  WsRpcGroup,
   WS_METHODS,
   type ServerProvider,
 } from "@t3tools/contracts";
@@ -12,16 +11,13 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as References from "effect/References";
-import * as Schedule from "effect/Schedule";
-import * as RpcClient from "effect/rpc/RpcClient";
-import * as RpcSerialization from "effect/rpc/RpcSerialization";
-import * as Socket from "effect/socket/Socket";
 import { Command, GlobalFlag } from "effect/cli";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
 import { readLiveServerRuntimeState } from "../serverRuntimeState.ts";
 import { projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
 import { serverClient } from "./runningServer.ts";
+import { makeHostRpcClient } from "./hostRpcClient.ts";
 import { printJson, reportThreadErrors, ThreadServerNotRunningError } from "./thread.ts";
 
 export const projectHostProviders = (providers: ReadonlyArray<ServerProvider>) =>
@@ -44,28 +40,7 @@ export const projectHostProviders = (providers: ReadonlyArray<ServerProvider>) =
 export const readHostProviderSnapshot = Effect.fn("cli.hostProviders.read")(function* (
   socketUrl: string,
 ) {
-  const protocolContext = yield* Layer.build(
-    Layer.effect(
-      RpcClient.Protocol,
-      RpcClient.makeProtocolSocket({
-        retryTransientErrors: false,
-        retryPolicy: Schedule.recurs(0),
-        pingTimeout: "15 seconds",
-      }),
-    ).pipe(
-      Layer.provide(
-        Layer.mergeAll(
-          Socket.layerWebSocket(socketUrl, { openTimeout: "10 seconds" }).pipe(
-            Layer.provide(
-              Layer.succeed(Socket.WebSocketConstructor, (url) => new globalThis.WebSocket(url)),
-            ),
-          ),
-          RpcSerialization.layerJson,
-        ),
-      ),
-    ),
-  );
-  const client = yield* RpcClient.make(WsRpcGroup).pipe(Effect.provide(protocolContext));
+  const client = yield* makeHostRpcClient(socketUrl);
   yield* client[WS_METHODS.serverRefreshProviders]({ hostedDefaultOnly: true });
   const snapshot = yield* client[WS_METHODS.serverGetConfig]({});
   return snapshot;

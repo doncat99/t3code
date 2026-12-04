@@ -163,6 +163,14 @@ const EnvServerConfig = Config.all({
     Config.option,
     Config.map(Option.getOrUndefined),
   ),
+  desktopBrowserFd: Config.Int("T3CODE_DESKTOP_BROWSER_FD").pipe(
+    Config.option,
+    Config.map(Option.getOrUndefined),
+  ),
+  desktopBrowserControlFd: Config.Int("T3CODE_DESKTOP_BROWSER_CONTROL_FD").pipe(
+    Config.option,
+    Config.map(Option.getOrUndefined),
+  ),
   bootstrapFd: Config.Int("T3CODE_BOOTSTRAP_FD").pipe(
     Config.option,
     Config.map(Option.getOrUndefined),
@@ -405,8 +413,23 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
   const desktopTelemetryFd = bootstrap?.desktopTelemetryFd;
   const desktopTelemetryControlFd = bootstrap?.desktopTelemetryControlFd;
   const desktopAppUpdate = bootstrap?.desktopAppUpdate;
-  const desktopBrowserFd = bootstrap?.desktopBrowserFd;
-  const desktopBrowserControlFd = bootstrap?.desktopBrowserControlFd;
+  const desktopBrowserFd = bootstrap?.desktopBrowserFd ?? env.desktopBrowserFd;
+  const desktopBrowserControlFd = bootstrap?.desktopBrowserControlFd ?? env.desktopBrowserControlFd;
+  if (
+    (desktopBrowserFd === undefined) !== (desktopBrowserControlFd === undefined) ||
+    [desktopBrowserFd, desktopBrowserControlFd].some(
+      (fd) => fd !== undefined && (!Number.isSafeInteger(fd) || fd < 3),
+    ) ||
+    (desktopBrowserFd !== undefined && desktopBrowserFd === desktopBrowserControlFd)
+  ) {
+    return yield* Effect.fail(
+      new Schema.SchemaError(
+        new SchemaIssue.InvalidValue({
+          message: "Desktop browser requires two distinct inherited file descriptors >= 3.",
+        }),
+      ),
+    );
+  }
   const resourceMonitorPath = bootstrap?.resourceMonitorPath;
   const autoBootstrapProjectFromCwd = Option.getOrElse(
     resolveOptionPrecedence(

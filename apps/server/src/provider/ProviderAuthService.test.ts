@@ -894,3 +894,14 @@ it.effect.each(["selection", "drain"] as const)(
       assert.include(harness.actions, "native-logout");
     }),
 );
+
+it("preserves the authenticated local host flow owner across command sessions only", () => {
+  assert.strictEqual(
+    ProviderAuthService.providerAuthOwner({ subject: "ontoscience-host", sessionId: "first" }),
+    ProviderAuthService.providerAuthOwner({ subject: "ontoscience-host", sessionId: "second" }),
+  );
+  assert.notStrictEqual(
+    ProviderAuthService.providerAuthOwner({ subject: "cli", sessionId: "first" }),
+    ProviderAuthService.providerAuthOwner({ subject: "cli", sessionId: "second" }),
+  );
+});

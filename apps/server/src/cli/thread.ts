@@ -1202,6 +1202,10 @@ const threadStartCommand = Command.make("start", {
 );
 
 const threadSendCommand = Command.make("send", {
+  mode: Flag.Literals("mode", ["auto", "queue", "steer", "restart"]).pipe(
+    Flag.withDescription("How to deliver a message to a busy thread."),
+    Flag.withDefault("queue"),
+  ),
   ...attachmentFlags,
   ...projectLocationFlags,
   thread: threadArgument,
@@ -1211,7 +1215,7 @@ const threadSendCommand = Command.make("send", {
   json: jsonFlag,
 }).pipe(
   Command.withDescription(
-    "Send a message to a thread. A busy thread gets it as its next turn; nothing is interrupted.",
+    "Send a message to a thread. Choose queue, steer, restart, or provider-aware auto delivery.",
   ),
   Command.withHandler((flags) =>
     Effect.gen(function* () {
@@ -1224,6 +1228,9 @@ const threadSendCommand = Command.make("send", {
         return yield* new ThreadUsageError({
           detail: "Attachments cannot be combined with --output-schema.",
         });
+      }
+      if (flags.attach.length > 0 && flags.mode !== "queue") {
+        return yield* new ThreadUsageError({ detail: "Attachment messages require --mode queue." });
       }
       const threadId = yield* decodeThreadId(flags.thread);
       const message = yield* readMessageArgument(flags.message);
@@ -1263,7 +1270,7 @@ const threadSendCommand = Command.make("send", {
                     )
                 : tools.call(
                     "t3_thread_send",
-                    { threadId, message, mode: "queue", ...output },
+                    { threadId, message, mode: flags.mode, ...output },
                     OrchestratorMcpThreadSendResult,
                   ),
           ).pipe(Effect.provide(FetchHttpClient.layer));

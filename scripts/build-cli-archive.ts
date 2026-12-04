@@ -20,6 +20,7 @@ import { fromYaml } from "@t3tools/shared/schemaYaml";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import rootPackageJson from "../package.json" with { type: "json" };
 import serverPackageJson from "../apps/server/package.json" with { type: "json" };
+import desktopPackageJson from "../apps/desktop/package.json" with { type: "json" };
 
 import {
   createStagePatchedDependencies,
@@ -169,6 +170,7 @@ const stageRuntimeExternals = Effect.fn("stageRuntimeExternals")(function* (inpu
   }
   const dependencies = {
     ...selectCliRuntimeExternalDependencies(serverDependencies),
+    "@napi-rs/keyring": desktopPackageJson.dependencies["@napi-rs/keyring"],
     ...resolveFffNativeDependencies(input.platform, input.arch, fffNodeVersion),
   };
   const patchedDependencies = createStagePatchedDependencies(
@@ -646,6 +648,18 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   yield* fs.copyFile(builtExecutable, path.join(contentDir, executableName));
   yield* stageWebClient(webClient, path.join(contentDir, "client"));
   yield* fs.copy(resourceMonitorDir, path.join(contentDir, "resource-monitor"));
+  yield* fs.copy(
+    path.join(repoRoot, "apps/desktop/dist-snapshot-host"),
+    path.join(contentDir, "electron-snapshot-host"),
+  );
+  yield* fs.copy(
+    path.join(repoRoot, "apps/desktop/dist-browser-host"),
+    path.join(contentDir, "electron-browser-host"),
+  );
+  yield* fs.copy(
+    path.join(repoRoot, "apps/desktop/dist-browser-client"),
+    path.join(contentDir, "browser-client"),
+  );
   yield* stageRuntimeExternals({
     repoRoot,
     stageDir: contentDir,

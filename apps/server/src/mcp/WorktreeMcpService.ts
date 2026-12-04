@@ -4,6 +4,7 @@ import {
   type TaskFolderError,
   MessageId,
   type ProjectId,
+  type ThreadId,
   WorktreeMcpFailure,
   type WorktreeMcpContinuationStatus,
   type WorktreeMcpHandoffInput,
@@ -35,6 +36,11 @@ import type { McpInvocationScope, McpThreadInvocationScope } from "./McpInvocati
 export class WorktreeMcpService extends Context.Service<
   WorktreeMcpService,
   {
+    /** Trusted local/UI caller, authorized by the orchestration RPC middleware. */
+    readonly handoffThread: (
+      threadId: ThreadId,
+      input: WorktreeMcpHandoffInput,
+    ) => Effect.Effect<WorktreeMcpHandoffResult, WorktreeMcpFailure>;
     readonly handoff: (
       scope: McpInvocationScope,
       input: WorktreeMcpHandoffInput,
@@ -50,6 +56,11 @@ export class WorktreeMcpService extends Context.Service<
     ) => Effect.Effect<VcsListRefsResult, GitCommandError | PlatformError.PlatformError>;
   }
 >()("t3/mcp/WorktreeMcpService") {}
+
+interface HandoffTarget {
+  readonly threadId: ThreadId;
+  readonly requestIdentity: string;
+}
 
 function failure(code: WorktreeMcpFailure["code"], message: string): WorktreeMcpFailure {
   return new WorktreeMcpFailure({ code, message });
@@ -101,23 +112,23 @@ const make = Effect.gen(function* () {
           failure("capability_denied", "This MCP credential does not grant worktree capabilities."),
         );
 
-  const loadThread = (scope: McpThreadInvocationScope) =>
-    threadManagement.getThreadRecords(scope.thread.threadId, []).pipe(
+  const loadThread = (scope: HandoffTarget) =>
+    threadManagement.getThreadRecords(scope.threadId, []).pipe(
       Effect.mapError((error) =>
         error._tag === "OrchestratorProjectionError"
-          ? failure("thread_not_found", `Thread '${scope.thread.threadId}' was not found.`)
+          ? failure("thread_not_found", `Thread '${scope.threadId}' was not found.`)
           : failure(
               "operation_failed",
-              `Unable to read thread ${scope.thread.threadId}: ${errorMessage(error)}`,
+              `Unable to read thread ${scope.threadId}: ${errorMessage(error)}`,
             ),
       ),
       Effect.filterOrFail(
         (projection) => projection.thread.deletedAt === null,
-        () => failure("thread_not_found", `Thread '${scope.thread.threadId}' was not found.`),
+        () => failure("thread_not_found", `Thread '${scope.threadId}' was not found.`),
       ),
     );
 
-  const loadProject = (scope: McpThreadInvocationScope, projectId: ProjectId) =>
+  const loadProject = (scope: HandoffTarget, projectId: ProjectId) =>
     projects.getById(projectId).pipe(
       asOperationFailed(`Unable to read project ${projectId}`),
       Effect.flatMap(
@@ -126,7 +137,7 @@ const make = Effect.gen(function* () {
             Effect.fail(
               failure(
                 "project_not_found",
-                `Project '${projectId}' was not found for thread '${scope.thread.threadId}'.`,
+                `Project '${projectId}' was not found for thread '${scope.threadId}'.`,
               ),
             ),
           onSome: Effect.succeed,
@@ -143,13 +154,11 @@ const make = Effect.gen(function* () {
       asOperationFailed("Unable to read server settings"),
     );
 
-  const handoffIds = (scope: McpThreadInvocationScope) =>
+  const handoffIds = (scope: HandoffTarget) =>
     random.uuidV4().pipe(
       Effect.map((uuid) => {
         const part = (kind: string, operation: string) =>
-          [kind, "mcp", encodeURIComponent(scope.thread.providerSessionId), operation, uuid].join(
-            ":",
-          );
+          [kind, "mcp", encodeURIComponent(scope.requestIdentity), operation, uuid].join(":");
         return {
           commandId: CommandId.make(part("command", "worktree-handoff")),
           continuationMessageId: MessageId.make(part("message", "worktree-continuation")),
@@ -159,13 +168,13 @@ const make = Effect.gen(function* () {
     );
 
   const performHandoff = Effect.fn("WorktreeMcpService.performHandoff")(function* (
-    scope: McpThreadInvocationScope,
+    scope: HandoffTarget,
     input: WorktreeMcpHandoffInput,
   ) {
     const alreadyInWorktree = (worktreePath: string) =>
       failure(
         "already_in_worktree",
-        `Thread '${scope.thread.threadId}' is already attached to worktree '${worktreePath}'.`,
+        `Thread '${scope.threadId}' is already attached to worktree '${worktreePath}'.`,
       );
 
     const projection = yield* loadThread(scope);
@@ -175,7 +184,7 @@ const make = Effect.gen(function* () {
     if (projection.thread.archivedAt !== null) {
       return yield* failure(
         "invalid_request",
-        `Thread '${scope.thread.threadId}' is archived and cannot be handed off to a worktree.`,
+        `Thread '${scope.threadId}' is archived and cannot be handed off to a worktree.`,
       );
     }
 
@@ -318,7 +327,7 @@ const make = Effect.gen(function* () {
           Effect.catchCause((cause: Cause.Cause<unknown>) => {
             const detail = errorMessage(Cause.squash(cause));
             return Effect.logWarning(logMessage, {
-              threadId: scope.thread.threadId,
+              threadId: scope.threadId,
               worktreePath,
               detail,
             }).pipe(Effect.as({ status: "failed", detail } as const));
@@ -359,14 +368,14 @@ const make = Effect.gen(function* () {
           if (recheck.thread.archivedAt !== null) {
             return yield* failure(
               "invalid_request",
-              `Thread '${scope.thread.threadId}' was archived while the worktree was being created; the handoff was rolled back.`,
+              `Thread '${scope.threadId}' was archived while the worktree was being created; the handoff was rolled back.`,
             );
           }
           return yield* threadManagement
             .dispatch({
               type: "thread.metadata.update",
               commandId: ids.commandId,
-              threadId: scope.thread.threadId,
+              threadId: scope.threadId,
               branch: worktree.refName,
               worktreePath,
               expectedWorktreePath: null,
@@ -424,7 +433,7 @@ const make = Effect.gen(function* () {
         if ((input.runSetupScript ?? true) && !setupWaitsForFullAccess) {
           setupScript = yield* setupScriptRunner
             .runForThread({
-              threadId: scope.thread.threadId,
+              threadId: scope.threadId,
               projectId: projection.thread.projectId,
               projectCwd,
               worktreePath,
@@ -472,38 +481,53 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const handoffTarget = Effect.fn("WorktreeMcpService.handoffTarget")(function* (
+    scope: HandoffTarget,
+    input: WorktreeMcpHandoffInput,
+  ) {
+    // Acquire and register cleanup atomically so cancellation cannot strand the guard until restart.
+    return yield* Effect.uninterruptibleMask((restore) =>
+      Effect.suspend(() => {
+        if (handoffThreadsInFlight.has(scope.threadId)) {
+          return Effect.fail(
+            failure(
+              "handoff_in_progress",
+              `A worktree handoff is already in progress for thread '${scope.threadId}'.`,
+            ),
+          );
+        }
+        handoffThreadsInFlight.add(scope.threadId);
+        return restore(performHandoff(scope, input)).pipe(
+          Effect.ensuring(Effect.sync(() => handoffThreadsInFlight.delete(scope.threadId))),
+        );
+      }),
+    );
+  });
+
   const handoff: WorktreeMcpService["Service"]["handoff"] = Effect.fn("WorktreeMcpService.handoff")(
     function* (callerScope, input) {
       yield* requireCapability(callerScope);
       const scope = yield* requireThreadScope(callerScope);
-      // Acquire and register cleanup atomically so cancellation cannot strand the guard until restart.
-      return yield* Effect.uninterruptibleMask((restore) =>
-        Effect.suspend(() => {
-          if (handoffThreadsInFlight.has(scope.thread.threadId)) {
-            return Effect.fail(
-              failure(
-                "handoff_in_progress",
-                `A worktree handoff is already in progress for thread '${scope.thread.threadId}'.`,
-              ),
-            );
-          }
-          handoffThreadsInFlight.add(scope.thread.threadId);
-          return restore(performHandoff(scope, input)).pipe(
-            Effect.ensuring(
-              Effect.sync(() => handoffThreadsInFlight.delete(scope.thread.threadId)),
-            ),
-          );
-        }),
+      return yield* handoffTarget(
+        { threadId: scope.thread.threadId, requestIdentity: scope.thread.providerSessionId },
+        input,
       );
     },
   );
+
+  const handoffThread: WorktreeMcpService["Service"]["handoffThread"] = (threadId, input) =>
+    handoffTarget({ threadId, requestIdentity: `host:${threadId}` }, input);
 
   const status: WorktreeMcpService["Service"]["status"] = Effect.fn("WorktreeMcpService.status")(
     function* (callerScope) {
       yield* requireCapability(callerScope);
       const scope = yield* requireThreadScope(callerScope);
-      const projection = yield* loadThread(scope);
-      const project = yield* loadProject(scope, projection.thread.projectId);
+      const target = {
+        threadId: scope.thread.threadId,
+        requestIdentity: scope.thread.providerSessionId,
+      };
+      const projection = yield* loadThread(target);
+      const project = yield* loadProject(target, projection.thread.projectId);
 
       const defaultStartFromOrigin = yield* readDefaultStartFromOrigin(project.id);
 
@@ -529,7 +553,7 @@ const make = Effect.gen(function* () {
     return yield* gitWorkflow.listRefs({ ...refs, cwd });
   });
 
-  return WorktreeMcpService.of({ handoff, status, listRefs });
+  return WorktreeMcpService.of({ handoff, handoffThread, status, listRefs });
 });
 
 export const layer: Layer.Layer<

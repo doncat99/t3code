@@ -386,6 +386,41 @@ const runStatus = (harness: ReturnType<typeof makeHarness>) =>
 const decodeHandoffInput = Schema.decodeUnknownEffect(WorktreeMcpHandoffInput);
 
 describe("t3_worktree_handoff", () => {
+  it.effect("hands off a trusted UI thread through the same binding and continuation owner", () => {
+    const harness = makeHarness();
+    return Effect.gen(function* () {
+      const service = yield* WorktreeMcpService.WorktreeMcpService;
+      const result = yield* service.handoffThread(threadId, {
+        branch: "feature/host",
+        continuationPrompt: "Continue in isolation.",
+        runSetupScript: false,
+      });
+      expect(result.worktreePath).toBe("/worktrees/project/feature/host");
+      expect(result.setupScript).toEqual({ status: "skipped" });
+      expect(harness.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "thread.metadata.update",
+          threadId,
+          expectedWorktreePath: null,
+          worktreePath: result.worktreePath,
+          continuation: expect.objectContaining({ text: "Continue in isolation." }),
+        }),
+      );
+    }).pipe(Effect.provide(harness.layer));
+  });
+
+  it.effect("rejects a trusted UI handoff when the thread is already attached", () => {
+    const harness = makeHarness({ thread: { worktreePath: "/existing" } });
+    return Effect.gen(function* () {
+      const service = yield* WorktreeMcpService.WorktreeMcpService;
+      const error = yield* service
+        .handoffThread(threadId, { branch: "feature/host" })
+        .pipe(Effect.flip);
+      expect(error.code).toBe("already_in_worktree");
+      expect(harness.dispatch).not.toHaveBeenCalled();
+    }).pipe(Effect.provide(harness.layer));
+  });
+
   // regression: #22971 a separate send let the detach settle the run before its follow-up existed
   it.effect("commits the continuation with the thread binding", () => {
     const harness = makeHarness();

@@ -22,6 +22,10 @@ import type { ProviderAuthController } from "@t3tools/provider-core/server/auth"
 
 export type { ProviderAuthController } from "@t3tools/provider-core/server/auth";
 
+/** Only the local issuer can grant this principal; request bodies cannot choose it. */
+export const providerAuthOwner = (session: { subject: string; sessionId: string }): string =>
+  session.subject === "ontoscience-host" ? "ontoscience-host" : session.sessionId;
+
 interface ProviderAuthTarget {
   readonly instanceId: ProviderInstanceId;
 }
