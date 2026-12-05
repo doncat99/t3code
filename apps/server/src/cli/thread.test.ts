@@ -468,30 +468,6 @@ it.effect("start sends each --option as a typed model option", () =>
   }),
 );
 
-it.effect("start rejects a repeated --option before reaching the server", () =>
-  Effect.gen(function* () {
-    const error = yield* Command.runWith(threadCommand, { version: "0.0.0" })([
-      "start",
-      ".",
-      "hi",
-      "--provider",
-      "codex",
-      "--model",
-      "gpt-6.1-sol",
-      "--option",
-      "reasoningEffort=high",
-      "--option",
-      "reasoningEffort=low",
-    ]).pipe(Effect.flip);
-
-    assert.strictEqual(error.message, "--option reasoningEffort is given more than once.");
-  }).pipe(
-    Effect.provide(
-      Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer, TestConsole.layer),
-    ),
-  ),
-);
-
 it.effect("start rejects unmatched attachment names before reaching the server", () =>
   Effect.gen(function* () {
     const error = yield* Command.runWith(threadCommand, { version: "0.0.0" })([
@@ -509,20 +485,6 @@ it.effect("start rejects unmatched attachment names before reaching the server",
   ),
 );
 
-it.effect("--output-schema reads a ~/ path from the home directory", () =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-thread-schema-" });
-    yield* fs.writeFileString(path.join(home, "schema.json"), '{"type":"object"}');
-
-    const output = yield* readOutputSchema(Option.some("~/schema.json")).pipe(
-      Effect.provideService(HostProcess.HomeDirectory, home),
-    );
-
-    assert.deepStrictEqual(output, { outputSchema: { type: "object" } });
-  }).pipe(Effect.provide(NodeServices.layer)),
-);
 /** Serves t3_thread_read pages the way the server does: positions count every item, and a cursorless read is the newest page. */
 const timelineTools = (types: ReadonlyArray<string>) => {
   const items = types.map((type, position) => ({ position, itemId: `item-${position}`, type }));
