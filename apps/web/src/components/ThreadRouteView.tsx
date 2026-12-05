@@ -9,6 +9,7 @@ import { T } from "gt-react";
 import { useEffect, useState } from "react";
 
 import ChatView from "./ChatView";
+import { useConversationLayout } from "../conversationLayout";
 import { BackgroundThreadContext, HiddenThreadContext } from "./chat/backgroundThread";
 import { Button } from "./ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
@@ -63,6 +64,7 @@ export function ThreadRouteView({
   background?: boolean;
 }) {
   const navigate = useNavigate();
+  const hosted = useConversationLayout() !== "workbench";
   const draftId = target.kind === "draft" ? target.draftId : null;
   const draftSession = useComposerDraftStore((store) =>
     draftId === null ? null : store.getDraftSession(draftId),
@@ -156,11 +158,19 @@ export function ThreadRouteView({
     if (renderState === "missing") {
       const { clearPendingFileDropsForThread } = useSidebarPendingFileDropStore.getState();
       clearPendingFileDropsForThread(target.threadRef);
-      if (environmentHasAnyThreads && !background) {
+      if (environmentHasAnyThreads && !background && !hosted) {
         void navigate({ to: "/", replace: true });
       }
     }
-  }, [background, bootstrapComplete, environmentHasAnyThreads, navigate, renderState, target]);
+  }, [
+    background,
+    bootstrapComplete,
+    environmentHasAnyThreads,
+    hosted,
+    navigate,
+    renderState,
+    target,
+  ]);
 
   let view: React.ReactNode = null;
   let redirect: React.ReactNode = null;
@@ -218,6 +228,17 @@ export function ThreadRouteView({
     }
   } else if (renderState === "unreachable") {
     view = <UnreachableEnvironmentState />;
+  } else if (
+    hosted &&
+    (renderState === "missing" ||
+      hiddenByTagFilter ||
+      (offShellBlocked && bootstrapComplete && unlistedThread !== null))
+  ) {
+    view = (
+      <p className="p-3 text-xs text-muted-foreground">
+        <T>This thread is no longer available.</T>
+      </p>
+    );
   } else if (hiddenByTagFilter) {
     redirect = <Navigate to="/" replace />;
   } else if (offShellBlocked) {
@@ -236,13 +257,17 @@ export function ThreadRouteView({
 
   return (
     <SidebarInset
-      className="h-svh min-h-0 overflow-hidden overscroll-y-none md:h-dvh"
+      className={
+        hosted
+          ? "h-full min-h-0 overflow-hidden overscroll-y-none"
+          : "h-svh min-h-0 overflow-hidden overscroll-y-none md:h-dvh"
+      }
       inert={background}
     >
       <BackgroundThreadContext value={background}>
         <HiddenThreadContext value={background}>{view}</HiddenThreadContext>
       </BackgroundThreadContext>
-      {background ? null : redirect}
+      {background || hosted ? null : redirect}
     </SidebarInset>
   );
 }
