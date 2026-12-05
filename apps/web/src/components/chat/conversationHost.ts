@@ -20,7 +20,11 @@ export function useConversationHost(input: {
   error: string | null;
 }) {
   const host = readWorkbenchHost()?.conversation;
-  const request = useRef<{ id: string; previousAssistantId: string | undefined } | null>(null);
+  const request = useRef<{
+    id: string;
+    threadId: string;
+    previousAssistantId: string | undefined;
+  } | null>(null);
   const receive = useStableCallback((command: ConversationHostCommand) => {
     if (!input.threadId || command.threadId !== input.threadId) return;
     if (
@@ -35,7 +39,11 @@ export function useConversationHost(input: {
       command.text.length <= 120000 &&
       command.requestId
     ) {
-      request.current = { id: command.requestId, previousAssistantId: input.assistant?.id };
+      request.current = {
+        id: command.requestId,
+        threadId: command.threadId,
+        previousAssistantId: input.assistant?.id,
+      };
       void input.send(command.text, command.files).catch((error: unknown) => {
         host?.onState({
           threadId: command.threadId,
@@ -57,7 +65,7 @@ export function useConversationHost(input: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- return native assistant state to the host's preview/apply owner
   useEffect(() => {
     const current = request.current;
-    if (!host || !input.threadId || !current) return;
+    if (!host || !input.threadId || !current || current.threadId !== input.threadId) return;
     host.onState({
       threadId: input.threadId,
       requestId: current.id,
