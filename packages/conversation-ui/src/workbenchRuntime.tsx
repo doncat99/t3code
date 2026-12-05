@@ -10,7 +10,7 @@ import {
   workbenchPortalContainer,
   type WorkbenchHostOptions,
 } from "../../../apps/web/src/workbenchHost";
-import "../../../apps/web/src/index.css";
+import "./workbench.css";
 
 export async function createWorkbench(options: WorkbenchHostOptions) {
   const router = startAppServices({

@@ -65,6 +65,24 @@ export default {
           OnceExit(root) {
             // The complete workbench entry is a separate build: native selectors cannot restyle its host.
             if (!process.env.T3_WORKBENCH_BUILD) return;
+            // Host global element rules are unlayered. Keep native utilities in that
+            // same cascade level, with upstream layer precedence expressed by order.
+            const layerOrder = ["properties", "theme", "base", "clerk", "components", "utilities"];
+            const layers = new Map<string, typeof root.nodes>();
+            root.walkAtRules("layer", (rule) => {
+              if (rule.parent !== root) return;
+              if (rule.nodes) {
+                const nodes = layers.get(rule.params) ?? [];
+                nodes.push(...rule.nodes);
+                layers.set(rule.params, nodes);
+              }
+              rule.remove();
+            });
+            const nativeLayers = layerOrder.flatMap((name) => layers.get(name) ?? []);
+            const unknownLayers = [...layers.keys()].filter((name) => !layerOrder.includes(name));
+            if (unknownLayers.length)
+              throw new Error(`Unknown native style layers: ${unknownLayers.join(", ")}`);
+            root.prepend(nativeLayers);
             root.walkRules((rule) => {
               let parent = rule.parent;
               while (parent) {

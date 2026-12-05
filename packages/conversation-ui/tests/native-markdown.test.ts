@@ -4,6 +4,23 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NativeChatMarkdown, ConversationComposer } from "../dist/index.js";
 
+NodeTest.test("workbench artifact retains native layout and responsive utilities", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const css = await readFile(new URL("../dist-workbench/style.css", import.meta.url), "utf8");
+  for (const selector of [
+    ".hidden{",
+    ".size-4{",
+    ".justify-between{",
+    ".bg-sidebar{",
+    ".w-full{",
+  ]) {
+    NodeAssert.ok(css.includes(selector), `native workbench CSS requires ${selector}`);
+  }
+  NodeAssert.ok(css.includes("@media"), "native responsive layouts must be emitted");
+  NodeAssert.ok(css.includes("@scope(.t3-native-workbench)"), "native CSS must stay host-scoped");
+  NodeAssert.doesNotMatch(css, /@layer\b/, "host element rules must not outrank native utilities");
+});
+
 NodeTest.test("both native entries preserve the upstream React Compiler runtime", async () => {
   const { readdir, readFile } = await import("node:fs/promises");
   for (const output of ["dist", "dist-workbench"]) {

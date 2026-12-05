@@ -1,0 +1,3 @@
+@import "../../../apps/web/src/index.css";
+/* Extraction builds run from this package; retain every native view's utilities. */
+@source "../../../apps/web/src";
