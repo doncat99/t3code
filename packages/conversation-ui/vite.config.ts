@@ -128,7 +128,7 @@ export default {
       tailwindcss: path("../../apps/web/node_modules/tailwindcss"),
     },
   },
-  worker: { format: "es" },
+  worker: { format: "es", rollupOptions: { output: { inlineDynamicImports: true } } },
   build: {
     minify: true,
     outDir: path(process.env.T3_WORKBENCH_BUILD ? "./dist-workbench" : "./dist"),
