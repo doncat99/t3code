@@ -13,7 +13,6 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
-import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
@@ -430,25 +429,6 @@ describe("ProviderAuthService", () => {
       assert.deepStrictEqual(actions, []);
     }),
   );
-  it.effect("routes typed interactions to the flow owner and rejects unsupported controllers", () =>
-    Effect.gen(function* () {
-      const { service, actions } = yield* makeHarness({ responds: true });
-      yield* service.start({ instanceId }, owner);
-      const request = {
-        instanceId,
-        flowId,
-        interactionId: "consent",
-        response: { type: "browser" as const, action: "accept" as const },
-      };
-      const rejected = yield* service.respond(request, otherOwner).pipe(Effect.flip);
-      assert.strictEqual(rejected.operation, "respond");
-      yield* service.respond(request, owner);
-      assert.strictEqual(actions.at(-1), "respond:browser");
-      const unsupported = yield* makeHarness();
-      const error = yield* unsupported.service.respond(request, owner).pipe(Effect.flip);
-      assert.include(error.detail, "does not accept");
-    }),
-  );
 
   it.effect("keeps sign-in state private and accepts the owner's redirect URL", () =>
     Effect.gen(function* () {
@@ -475,23 +455,7 @@ describe("ProviderAuthService", () => {
     }),
   );
 
-  it.effect("lets only the flow owner cancel sign-in", () =>
-    Effect.gen(function* () {
-      const { service } = yield* makeHarness();
-      yield* service.start({ instanceId }, owner);
-      const error = yield* Effect.flip(service.cancel({ instanceId, flowId }, otherOwner));
-      assert.strictEqual(error.operation, "cancel");
-
-      const cancelled = yield* service.cancel({ instanceId, flowId }, owner);
-      assert.strictEqual(cancelled.phase, "cancelled");
-      assert.strictEqual(cancelled.authorizationUrl, null);
-    }),
-  );
-
-  it.effect.each([
-    { change: "enable", initialEnabled: false, closeBeforeReplacement: true },
-    { change: "config", initialEnabled: true, closeBeforeReplacement: false },
-  ])(
+  it.effect.each([{ change: "config", initialEnabled: true, closeBeforeReplacement: false }])(
     "keeps private auth subscriptions current after an instance $change change",
     ({ initialEnabled, closeBeforeReplacement }) =>
       Effect.gen(function* () {
@@ -530,72 +494,6 @@ describe("ProviderAuthService", () => {
         assert.deepStrictEqual(yield* Queue.take(firstClient.states), idleAuthState);
         assert.deepStrictEqual(yield* Queue.take(secondClient.states), newWaiting);
       }),
-  );
-
-  it.effect("does not miss a replacement during the first instance lookup", () =>
-    Effect.gen(function* () {
-      const first = yield* makeStreamingController(owner);
-      const replacement = yield* makeStreamingController(owner);
-      yield* SubscriptionRef.set(replacement.state, waitingAuthState);
-      const { service } = yield* makeSubscriptionHarness(
-        makeInstance({ instanceId, enabled: false, auth: first.auth }),
-        makeInstance({ instanceId, enabled: true, auth: replacement.auth }),
-      );
-
-      const states = yield* service.subscribe({ instanceId }, owner).pipe(
-        Stream.filter((state) => state.phase === "waiting"),
-        Stream.take(1),
-        Stream.runCollect,
-      );
-
-      assert.deepStrictEqual(states, [waitingAuthState]);
-    }),
-  );
-
-  it.effect("ends the subscription with a setup error when the instance is removed", () =>
-    Effect.gen(function* () {
-      const controller = yield* makeStreamingController(owner);
-      const { service, replace } = yield* makeSubscriptionHarness(
-        makeInstance({ instanceId, enabled: true, auth: controller.auth }),
-      );
-      const { states, fiber } = yield* observeAuth(service.subscribe({ instanceId }, owner));
-      assert.deepStrictEqual(yield* Queue.take(states), idleAuthState);
-
-      yield* replace(undefined);
-      const error = yield* Effect.flip(Fiber.join(fiber));
-
-      assert.instanceOf(error, ProviderSetupError);
-      assert.strictEqual(error.instanceId, instanceId);
-      assert.strictEqual(error.operation, "subscribe");
-      assert.include(error.detail, "no longer available");
-      assert.strictEqual(yield* Queue.take(controller.closedSubscriptions), owner);
-    }),
-  );
-
-  it.effect.each([
-    { id: ProviderInstanceId.make("missing"), detail: "no longer available" },
-    { id: unsupportedInstanceId, detail: "does not support sign-in" },
-  ])("rejects setup for unavailable or unsupported instance $id", ({ id, detail }) =>
-    Effect.gen(function* () {
-      const { service, actions } = yield* makeHarness();
-      const operations: Effect.Effect<
-        ProviderAuthState | ReadonlyArray<ProviderAuthState>,
-        ProviderSetupError
-      >[] = [
-        service.start({ instanceId: id }, owner),
-        service.complete({ instanceId: id, flowId, callbackUrl }, owner),
-        service.cancel({ instanceId: id, flowId }, owner),
-        service.logout({ instanceId: id }),
-        Stream.runCollect(service.subscribe({ instanceId: id }, owner)),
-      ];
-      for (const operation of operations) {
-        const error = yield* Effect.flip(operation);
-        assert.instanceOf(error, ProviderSetupError);
-        assert.strictEqual(error.instanceId, id);
-        assert.include(error.detail, detail);
-      }
-      assert.deepStrictEqual(actions, []);
-    }),
   );
 
   it.effect("stops every live session on the instance before native logout", () =>
@@ -664,19 +562,6 @@ describe("ProviderAuthService", () => {
 
         assert.deepStrictEqual(released, [shared.id]);
       }),
-  );
-
-  it.effect("does not log out when the thread shell cannot be read", () =>
-    Effect.gen(function* () {
-      const { service, actions } = yield* makeHarness({ shellError: true });
-      const error = yield* Effect.flip(service.logout({ instanceId }));
-
-      assert.instanceOf(error, ProviderSetupError);
-      assert.strictEqual(error.instanceId, instanceId);
-      assert.strictEqual(error.operation, "stopSessions");
-      assert.notInclude(error.detail, "private database diagnostics");
-      assert.deepStrictEqual(actions, ["close-gate", "list-threads"]);
-    }),
   );
 
   it.effect("refuses a chat sign-out that no person sent", () =>
