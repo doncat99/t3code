@@ -1,3 +1,4 @@
+import { WorkbenchSurfaces } from "../workbenchSurfaces";
 import { readWorkbenchHost, readWorkbenchLayout, subscribeWorkbenchLayout } from "../workbenchHost";
 import { type ServerLifecycleWelcomePayload } from "@t3tools/contracts";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
@@ -248,7 +249,7 @@ function RootRouteBranch() {
       {isWelcome ? (
         <>
           {appHosts}
-          {appShell}
+          {readWorkbenchHost() ? <WorkbenchSurfaces>{appShell}</WorkbenchSurfaces> : appShell}
         </>
       ) : (
         <FirstRunGate
@@ -259,7 +260,7 @@ function RootRouteBranch() {
           {primaryEnvironmentAuthenticated ? (
             <EventRouter skipInitialBootstrapNavigation={returningFromWelcome} />
           ) : null}
-          {appShell}
+          {readWorkbenchHost() ? <WorkbenchSurfaces>{appShell}</WorkbenchSurfaces> : appShell}
         </FirstRunGate>
       )}
       {/* Above both shells and the router, so drafts survive navigation, including to /welcome. */}

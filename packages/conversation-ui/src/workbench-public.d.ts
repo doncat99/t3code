@@ -28,7 +28,9 @@ export interface WorkbenchHostOptions {
   readonly layout?: "workbench" | "conversation" | "compact";
 }
 export interface NativeWorkbench {
-  readonly Component: ComponentType;
-  navigate(path: string, layout?: WorkbenchHostOptions["layout"]): Promise<void>;
+  createSurface(
+    path: string,
+    layout?: WorkbenchHostOptions["layout"],
+  ): Promise<{ readonly Component: ComponentType }>;
 }
 export function createNativeWorkbench(options: WorkbenchHostOptions): Promise<NativeWorkbench>;
