@@ -15,7 +15,7 @@ export function useConversationHost(input: {
   draft: (text: string) => void;
   send: (text: string) => void;
   stop: () => void;
-  assistant: { id: string; text: string } | undefined;
+  assistant: { id: string; text: string; runId: string | null } | undefined;
   working: boolean;
   error: string | null;
 }) {
@@ -49,6 +49,10 @@ export function useConversationHost(input: {
     host.onState({
       threadId: input.threadId,
       requestId: current.id,
+      runId:
+        input.assistant?.id !== current.previousAssistantId
+          ? (input.assistant?.runId ?? null)
+          : null,
       content:
         input.assistant?.id !== current.previousAssistantId ? (input.assistant?.text ?? "") : "",
       streaming: input.working,
@@ -59,6 +63,7 @@ export function useConversationHost(input: {
     input.threadId,
     input.assistant?.id,
     input.assistant?.text,
+    input.assistant?.runId,
     input.working,
     input.error,
   ]);

@@ -7,6 +7,7 @@ export interface ConversationHostCommand {
 export interface ConversationHostState {
   readonly threadId: string;
   readonly requestId: string;
+  readonly runId: string | null;
   readonly content: string;
   readonly streaming: boolean;
   readonly error: string | null;

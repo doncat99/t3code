@@ -3423,7 +3423,9 @@ export default function ChatView(props: ChatViewProps) {
     draft: hostDraft,
     send: hostSend,
     stop: onInterruptStable,
-    assistant: hostAssistant ? { id: hostAssistant.id, text: hostAssistant.text } : undefined,
+    assistant: hostAssistant
+      ? { id: hostAssistant.id, text: hostAssistant.text, runId: hostAssistant.runId }
+      : undefined,
     working: isWorking,
     error: timelineThreadError ?? null,
   });
