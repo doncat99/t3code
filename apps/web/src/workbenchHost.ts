@@ -24,6 +24,12 @@ export interface WorkbenchHostOptions {
   readonly httpBaseUrl: string;
   readonly wsBaseUrl: string;
   readonly getPortalContainer?: () => HTMLElement;
+  readonly onToggleSidebar?: () => void;
+  readonly getRegionContainer?: (region: "sidebar" | "panel") => HTMLElement | null;
+  readonly onPanelStateChange?: (
+    state: { open: boolean; maximized: boolean },
+    setOpen: (open: boolean) => void,
+  ) => void;
   readonly readBearerToken: () => Promise<string>;
   readonly initialPath?: string;
   readonly layout?: "workbench" | "conversation" | "compact";

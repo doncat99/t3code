@@ -205,6 +205,7 @@ function createSidebarOpenStore(defaultOpen: boolean, storageKey: string | undef
 }
 
 function SidebarProvider({
+  onToggleSidebar,
   defaultOpen = true,
   storageKey,
   className,
@@ -213,6 +214,7 @@ function SidebarProvider({
   ...props
 }: React.ComponentProps<"div"> & {
   defaultOpen?: boolean;
+  onToggleSidebar?: () => void;
   storageKey?: string;
 }) {
   const isMobile = useMediaQuery(SIDEBAR_MOBILE_QUERY);
@@ -242,7 +244,7 @@ function SidebarProvider({
     setOpen: store.setOpen,
     setOpenMobile: store.setOpenMobile,
     state,
-    toggleSidebar: store.toggle,
+    toggleSidebar: onToggleSidebar ?? store.toggle,
     onCollapse: store.onCollapse,
   };
   const mobileContextValue = { isMobile, setOpenMobile: store.setOpenMobile };

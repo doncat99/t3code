@@ -201,6 +201,7 @@ import { FileMetadataThreadProvider } from "../hooks/FileMetadataThreadProvider"
 import { RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY } from "../rightPanelLayout";
 import { PopoverCreateHandle } from "./ui/popover";
 import {
+  isRightPanelOpen,
   selectActiveRightPanel,
   selectActiveRightPanelSurface,
   selectThreadPanelOpen,
@@ -4560,6 +4561,10 @@ export default function ChatView(props: ChatViewProps) {
       {workbench && rightPanelPresent && activeThreadRef && !embedded ? (
         <ChatRightPanel
           ref={rightPanelTabsRef}
+          onSetOpen={(open) => {
+            if (isRightPanelOpen(activeThreadRef) !== open)
+              useRightPanelStore.getState().toggleVisibility(activeThreadRef);
+          }}
           sheet={shouldUsePlanSidebarSheet}
           workspaceLayoutElement={workspaceLayoutElement}
           widthStorageKey={`t3code:preview-panel-width:${activeThreadKey}`}

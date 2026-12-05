@@ -1,3 +1,5 @@
+/* oxlint-disable shadcn/no-unknown-classes -- t3-native-workbench is the embedding CSS scope marker, not a Tailwind utility. */
+import { createPortal } from "react-dom";
 import { readWorkbenchHost } from "../workbenchHost";
 import { useAtomValue } from "@effect/atom-react";
 import { useGT } from "gt-react";
@@ -427,6 +429,7 @@ export function AppSidebarLayout({
   showSidebar?: boolean;
 }) {
   const gt = useGT();
+  const hostSidebar = readWorkbenchHost()?.getRegionContainer?.("sidebar");
   const sidebarArea = workspaceAreaProps("sidebar", 0, gt`Threads`);
   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({
     observedKey: null,
@@ -478,10 +481,26 @@ export function AppSidebarLayout({
       <SidebarProvider
         className={readWorkbenchHost() ? "h-full! min-h-0!" : "h-dvh! min-h-0!"}
         data-panel-animations={routePanelAnimationsActive ? "true" : "false"}
+        onToggleSidebar={hostSidebar ? readWorkbenchHost()?.onToggleSidebar : undefined}
         storageKey="chat_thread_sidebar_open"
         style={sidebarProviderStyle}
       >
-        {showSidebar ? (
+        {showSidebar && hostSidebar ? (
+          createPortal(
+            <div className="t3-native-workbench h-full min-h-0 w-full">
+              <Sidebar
+                collapsible="none"
+                className="w-full!"
+                {...sidebarArea}
+                role="navigation"
+                aria-label={gt`Threads`}
+              >
+                <ThreadSidebar routeReveal={sidebarRouteReveal} />
+              </Sidebar>
+            </div>,
+            hostSidebar,
+          )
+        ) : showSidebar ? (
           <>
             <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />
             <Sidebar
