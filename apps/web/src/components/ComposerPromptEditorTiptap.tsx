@@ -181,6 +181,7 @@ export interface ComposerPromptEditorHandle {
 }
 
 export interface ComposerPromptEditorProps {
+  testId?: string;
   draftKey?: string;
   value: string;
   cursor: number;
@@ -1211,7 +1212,7 @@ function ComposerPromptEditorTiptapInner(
       "composer-tiptap -m-1 block max-h-52 min-h-[calc(2lh+--spacing(2))] overflow-y-auto p-1 whitespace-pre-wrap wrap-break-word bg-transparent leading-relaxed text-foreground focus:outline-none",
       className,
     ),
-    "data-testid": "composer-editor",
+    "data-testid": props.testId ?? "composer-editor",
     "data-composer-rich-text": richText ? "true" : "false",
     role: "textbox",
     "aria-multiline": "true",

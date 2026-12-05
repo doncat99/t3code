@@ -231,7 +231,10 @@ export interface MessagesTimelineHistoryControls {
   readonly onLoadEarlier: (throughEntryId?: string) => void;
 }
 
-interface MessagesTimelineProps {
+export interface MessagesTimelineProps {
+  toolCallVisibility?: import("@t3tools/contracts/settings").ToolCallVisibility;
+  screenReaderAnnouncements?: import("@t3tools/contracts/settings").ClientSettings["screenReaderAnnouncements"];
+  renderMessage?: (message: import("../../types").ChatMessage) => ReactNode;
   pendingApprovals?: ReadonlyArray<PendingApproval>;
   heldApprovalRequestIds?: ReadonlySet<string> | undefined;
   respondingRequestIds?: TimelineRowSharedState["respondingRequestIds"];
@@ -349,18 +352,30 @@ interface MessagesTimelineProps {
 }
 
 export function MessagesTimeline(props: MessagesTimelineProps) {
+  const preferredToolCallVisibility = useClientSettings((settings) => settings.toolCallVisibility);
+  const screenReaderAnnouncements = useClientSettings(
+    (settings) => settings.screenReaderAnnouncements,
+  );
   const find = useContext(ThreadFindTimelineContext);
   const findOpen = find?.findOpen ?? props.findOpen;
+  const openPullRequest = useOpenPrLink(parseScopedThreadKey(props.routeThreadKey) ?? undefined);
   return (
     <ConversationTimeline
       {...props}
+      toolCallVisibility={props.toolCallVisibility ?? preferredToolCallVisibility}
+      screenReaderAnnouncements={props.screenReaderAnnouncements ?? screenReaderAnnouncements}
+      openPullRequest={openPullRequest}
       {...find}
       liveFollowEnabled={!findOpen && props.liveFollowEnabled}
     />
   );
 }
 
-const ConversationTimeline = memo(function ConversationTimeline({
+export const ConversationTimeline = memo(function ConversationTimeline({
+  renderMessage,
+  toolCallVisibility: preferredToolCallVisibility = "showAll",
+  screenReaderAnnouncements = "status",
+  openPullRequest,
   pendingApprovals = EMPTY_PENDING_APPROVALS,
   heldApprovalRequestIds,
   respondingRequestIds = EMPTY_RESPONDING_REQUEST_IDS,
@@ -440,7 +455,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   emptyPlaceholderInset,
   topFadeEnabled = false,
   historyControls,
-}: MessagesTimelineProps) {
+}: MessagesTimelineProps & { openPullRequest: TimelineRowSharedState["openPullRequest"] }) {
   const gt = useGT();
   const canvas = useChatCanvas();
   const contentInsetEndAdjustment = resolveTimelineEndInset(composerInsetEnd, canvas);
@@ -501,7 +516,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
     setExpandedAttemptIds(paintedExpandedAttemptIds);
   }
   const citationThreadRef = parseScopedThreadKey(routeThreadKey);
-  const openPullRequest = useOpenPrLink(citationThreadRef ?? undefined);
   const [minimapStripMap] = useState(() => new Map<string, HTMLSpanElement>());
   const normalizedFindQuery = findQuery.trim();
   const findActive = findExpanded;
@@ -588,10 +602,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
     }
   }
 
-  const preferredToolCallVisibility = useClientSettings((settings) => settings.toolCallVisibility);
-  const screenReaderAnnouncements = useClientSettings(
-    (settings) => settings.screenReaderAnnouncements,
-  );
   const toolCallVisibility =
     findActive && preferredToolCallVisibility === "zen" ? "hideAll" : preferredToolCallVisibility;
   const revealedMessageId = citationRequest?.citation.messageId ?? null;
@@ -1330,7 +1340,11 @@ const ConversationTimeline = memo(function ConversationTimeline({
           data-timeline-root="true"
         >
           <AudioPreviewUnmountContext value={onAudioUnmount}>
-            <TimelineRowContent row={item} />
+            {renderMessage && item.kind === "message" ? (
+              renderMessage(item.message)
+            ) : (
+              <TimelineRowContent row={item} />
+            )}
           </AudioPreviewUnmountContext>
         </div>
       </div>

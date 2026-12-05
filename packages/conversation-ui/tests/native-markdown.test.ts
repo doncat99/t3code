@@ -1,0 +1,59 @@
+import * as NodeTest from "node:test";
+import * as NodeAssert from "node:assert/strict";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { NativeChatMarkdown, ConversationComposer } from "../dist/index.js";
+
+NodeTest.test("native Words renders headings, CJK, tables, fenced code and safe links", () => {
+  const html = renderToStaticMarkup(
+    createElement(NativeChatMarkdown, {
+      text: "# 标题\n\n**你好。**文本\n\n| A | B |\n| - | - |\n| 1 | 2 |\n\n```ts\nconst x = 1;\n```\n\n[bad](javascript:alert(1))",
+    }),
+  );
+  NodeAssert.match(html, /<h1/);
+  NodeAssert.match(html, /<strong>你好。<\/strong>/);
+  NodeAssert.match(html, /<table/);
+  NodeAssert.match(html, /const x = 1/);
+  NodeAssert.doesNotMatch(html, /href="javascript:/);
+});
+NodeTest.test("streaming preserves native block rendering and the host link handler", () => {
+  const html = renderToStaticMarkup(
+    createElement(NativeChatMarkdown, {
+      text: "First\n\n[artifact](artifact.txt)",
+      isStreaming: true,
+      components: {
+        a: ({ children, href }) => createElement("a", { href, "data-host-link": true }, children),
+      },
+    }),
+  );
+  NodeAssert.match(html, /data-streaming/);
+  NodeAssert.match(html, /data-host-link/);
+  NodeAssert.match(html, /artifact.txt/);
+});
+NodeTest.test("composer uses the native Shell, Host and Main", () => {
+  const html = renderToStaticMarkup(createElement(ConversationComposer, null, "Draft"));
+  NodeAssert.match(html, /data-slot="composer-shell"/);
+  NodeAssert.match(html, /data-slot="composer-host"/);
+  NodeAssert.match(html, /data-chat-composer-main-surface="true"/);
+});
+
+// The same immutable artifact is consumed by Next SSR and the browser.
+NodeTest.test("artifact keeps React external and worker URLs statically resolvable", async () => {
+  const { readdir, readFile, access } = await import("node:fs/promises");
+  const root = new URL("../dist/", import.meta.url);
+  const files = (await readdir(root)).filter((name) => name.endsWith(".js"));
+  let workers = 0;
+  for (const name of files) {
+    const code = await readFile(new URL(name, root), "utf8");
+    NodeAssert.doesNotMatch(code, /require\(["']react(?:-dom)?(?:\/[^"']+)?["']\)/);
+    NodeAssert.doesNotMatch(code, /Symbol\.for\(["']react\.transitional\.element["']\)/);
+    NodeAssert.doesNotMatch(code, /new URL\(\s*\/\* @vite-ignore \*\/\s*new URL/);
+    for (const match of code.matchAll(
+      /new Worker\(new URL\("(\.\/assets\/[^"\n]+)", import\.meta\.url\)/g,
+    )) {
+      workers++;
+      await access(new URL(match[1], root));
+    }
+  }
+  NodeAssert.ok(workers >= 2, "native worker assets must be emitted and referenced");
+});

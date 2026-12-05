@@ -17,6 +17,10 @@
       "vite": { "entry": [".github/**/*.test.cjs"] },
       "vitest": { "entry": [".github/**/*.test.cjs"] },
     },
+    "packages/conversation-ui": {
+      // Public declarations are emitted by the library build plugin.
+      "entry": ["src/index.tsx!", "src/public.d.ts!", "tests/*.test.ts", "vite.config.ts"],
+    },
     "evals": {
       // The grader loads these answers by path, as the server loads a definitions file.
       "entry": ["workflow-authoring/fixtures/*.ts"],

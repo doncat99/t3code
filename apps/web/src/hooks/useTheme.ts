@@ -391,7 +391,11 @@ function syncDesktopTheme(
   );
 }
 
-if (typeof document !== "undefined" && typeof window !== "undefined") {
+if (
+  !import.meta.env.T3_CONVERSATION_EMBEDDED &&
+  typeof document !== "undefined" &&
+  typeof window !== "undefined"
+) {
   applyTheme(getStored());
 }
 
