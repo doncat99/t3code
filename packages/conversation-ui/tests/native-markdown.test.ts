@@ -4,6 +4,19 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NativeChatMarkdown, ConversationComposer } from "../dist/index.js";
 
+NodeTest.test("both native entries preserve the upstream React Compiler runtime", async () => {
+  const { readdir, readFile } = await import("node:fs/promises");
+  for (const output of ["dist", "dist-workbench"]) {
+    const root = new URL(`../${output}/`, import.meta.url);
+    const files = (await readdir(root)).filter((name) => name.endsWith(".js"));
+    const modules = await Promise.all(files.map((name) => readFile(new URL(name, root), "utf8")));
+    NodeAssert.ok(
+      modules.some((code) => /from\s*["']react\/compiler-runtime["']/.test(code)),
+      `${output} must retain compiler memoization required by native render state`,
+    );
+  }
+});
+
 NodeTest.test("native Words renders headings, CJK, tables, fenced code and safe links", () => {
   const html = renderToStaticMarkup(
     createElement(NativeChatMarkdown, {
