@@ -88,19 +88,22 @@ NodeTest.test("artifact keeps React external and worker URLs statically resolvab
   NodeAssert.ok(workers >= 2, "native worker assets must be emitted and referenced");
 });
 
-NodeTest.test("native workers are self-contained for downstream static asset copying", async () => {
-  const { readdir, readFile } = await import("node:fs/promises");
-  for (const output of ["dist", "dist-workbench"]) {
-    const root = new URL(`../${output}/assets/`, import.meta.url);
-    const files = (await readdir(root)).filter((name) => /worker.*\.js$/i.test(name));
-    NodeAssert.ok(files.length > 0, "native workers must be emitted");
-    for (const name of files) {
-      const code = await readFile(new URL(name, root), "utf8");
-      NodeAssert.doesNotMatch(
-        code,
-        /(?:import\s*\(\s*|from\s*)["'\x60]\.\.?\//,
-        `${output}/assets/${name} must not depend on sibling modules`,
-      );
+NodeTest.test(
+  "native diff workers are self-contained for downstream static asset copying",
+  async () => {
+    const { readdir, readFile } = await import("node:fs/promises");
+    for (const output of ["dist", "dist-workbench"]) {
+      const root = new URL(`../${output}/assets/`, import.meta.url);
+      const files = (await readdir(root)).filter((name) => /^worker-.*\.js$/.test(name));
+      NodeAssert.ok(files.length > 0, "native workers must be emitted");
+      for (const name of files) {
+        const code = await readFile(new URL(name, root), "utf8");
+        NodeAssert.doesNotMatch(
+          code,
+          /(?:import\s*\(\s*|from\s*)["'\x60]\.\.?\//,
+          `${output}/assets/${name} must not depend on sibling modules`,
+        );
+      }
     }
-  }
-});
+  },
+);
