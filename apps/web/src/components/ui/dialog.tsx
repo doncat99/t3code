@@ -1,3 +1,4 @@
+import { workbenchPortalContainer } from "~/workbenchHost";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { useRender } from "@base-ui/react/use-render";
 import { useGT } from "gt-react";
@@ -157,7 +158,7 @@ function DialogPopup({
   // macOS has no CSS window-controls overlay, so use the platform titlebar height.
   const nativeTitlebarHeight = useNativeTitlebarHeight();
   return (
-    <DialogPortal>
+    <DialogPortal container={workbenchPortalContainer()}>
       {/* Media opens from inside other overlays (a composer chip, a popover), so it sits above them. */}
       <DialogBackdrop className={variant === "media" ? "z-[60]" : undefined} variant={variant} />
       <DialogViewport

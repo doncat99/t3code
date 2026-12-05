@@ -1,3 +1,4 @@
+import { workbenchPortalContainer } from "~/workbenchHost";
 import {
   ASSISTANT_CITATION_MAX_TEXT_LENGTH,
   MessageId,
@@ -216,6 +217,6 @@ export function AssistantSelectionToolbar({
         ? gt("Shorten selection")
         : gt("Cite", { $context: "verb, button that quotes the selected text" })}
     </Button>,
-    document.body,
+    workbenchPortalContainer(),
   );
 }

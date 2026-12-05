@@ -12,6 +12,9 @@
   "scripts": {
     "build": "vp build --config vite.config.ts"
   },
+  "devDependencies": {
+    "css-tree": "3.2.1"
+  },
   "peerDependencies": {
     "react": ">=19",
     "react-dom": ">=19"

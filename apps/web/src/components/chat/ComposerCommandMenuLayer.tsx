@@ -1,3 +1,4 @@
+import { workbenchPortalContainer } from "~/workbenchHost";
 import { type ReactNode, useDeferredValue, useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { observeResize } from "~/lib/observeResize";
@@ -106,6 +107,6 @@ export function ComposerCommandMenuLayer(props: {
     >
       {props.children}
     </div>,
-    document.body,
+    workbenchPortalContainer(),
   );
 }

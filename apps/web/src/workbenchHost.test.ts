@@ -1,0 +1,65 @@
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+
+beforeEach(() => vi.resetModules());
+
+describe("embedded native workbench host", () => {
+  it("uses the explicit environment and live host credential without changing browser location", async () => {
+    const { configureWorkbenchHost } = await import("./workbenchHost");
+    const readBearerToken = vi.fn().mockResolvedValue("scoped-credential");
+    configureWorkbenchHost({
+      httpBaseUrl: "http://127.0.0.1:13775",
+      wsBaseUrl: "ws://127.0.0.1:13775",
+      readBearerToken,
+    });
+    const { readPrimaryEnvironmentTarget } = await import("./environments/primary/target");
+    const { readDesktopPrimaryBearerToken } = await import("./environments/primary/desktopAuth");
+    expect(readPrimaryEnvironmentTarget()?.target).toEqual({
+      httpBaseUrl: "http://127.0.0.1:13775/",
+      wsBaseUrl: "ws://127.0.0.1:13775/",
+    });
+    expect(await readDesktopPrimaryBearerToken()).toBe("scoped-credential");
+    expect(readBearerToken).toHaveBeenCalledOnce();
+  });
+
+  it("rejects mismatched environments and transport downgrade", async () => {
+    const { configureWorkbenchHost } = await import("./workbenchHost");
+    expect(() =>
+      configureWorkbenchHost({
+        httpBaseUrl: "https://host.example",
+        wsBaseUrl: "ws://host.example",
+        readBearerToken: async () => "token",
+      }),
+    ).toThrow();
+    expect(() =>
+      configureWorkbenchHost({
+        httpBaseUrl: "http://127.0.0.1:1",
+        wsBaseUrl: "ws://127.0.0.1:2",
+        readBearerToken: async () => "token",
+      }),
+    ).toThrow();
+  });
+
+  it("rejects rebinding the page to another account runtime", async () => {
+    const { configureWorkbenchHost } = await import("./workbenchHost");
+    const options = {
+      httpBaseUrl: "http://127.0.0.1:1",
+      wsBaseUrl: "ws://127.0.0.1:1",
+      readBearerToken: async () => "token",
+    };
+    configureWorkbenchHost(options);
+    expect(() => configureWorkbenchHost(options)).toThrow("already configured");
+  });
+  it("updates the presentation without restarting native app services", async () => {
+    const host = await import("./workbenchHost");
+    const listener = vi.fn();
+    const unsubscribe = host.subscribeWorkbenchLayout(listener);
+    host.setWorkbenchLayout("compact");
+    expect(host.readWorkbenchLayout()).toBe("compact");
+    expect(listener).toHaveBeenCalledOnce();
+    host.setWorkbenchLayout("compact");
+    expect(listener).toHaveBeenCalledOnce();
+    unsubscribe();
+    host.setWorkbenchLayout("conversation");
+    expect(listener).toHaveBeenCalledOnce();
+  });
+});

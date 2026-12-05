@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off - Standalone Node artifact builder uses native filesystem and path APIs.
 /** Build native browser owners for an embedding Electron host, without the T3 shell. */
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

@@ -1,3 +1,4 @@
+import { workbenchPortalContainer } from "~/workbenchHost";
 import {
   DndContext,
   type DragMoveEvent,
@@ -419,7 +420,7 @@ function SidebarRowLayoutEditor({
         <DragOverlay className="pointer-events-none" dropAnimation={null} zIndex={100}>
           {draggedToken ? <ItemChip token={draggedToken} lifted /> : null}
         </DragOverlay>,
-        document.body,
+        workbenchPortalContainer(),
       )}
     </DndContext>
   );

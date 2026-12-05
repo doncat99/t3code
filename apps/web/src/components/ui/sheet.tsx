@@ -1,3 +1,4 @@
+import { workbenchPortalContainer } from "~/workbenchHost";
 import { Dialog as SheetPrimitive } from "@base-ui/react/dialog";
 import { useGT } from "gt-react";
 import { XIcon } from "lucide-react";
@@ -80,7 +81,7 @@ function SheetPopup({
   const instant = transitionDurationMs === 0;
 
   return (
-    <SheetPortal keepMounted={keepMounted}>
+    <SheetPortal container={workbenchPortalContainer()} keepMounted={keepMounted}>
       <SheetBackdrop
         className={
           instant

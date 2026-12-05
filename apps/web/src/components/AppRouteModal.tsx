@@ -1,3 +1,4 @@
+import { workbenchPortalContainer } from "~/workbenchHost";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { T, useGT } from "gt-react";
 import { XIcon } from "lucide-react";
@@ -104,7 +105,7 @@ export function AppRouteModal({
         if (!nextOpen) void closeAppModal();
       }}
     >
-      <DialogPrimitive.Portal>
+      <DialogPrimitive.Portal container={workbenchPortalContainer()}>
         <DialogBackdrop />
         <DialogPrimitive.Viewport
           style={

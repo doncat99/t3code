@@ -1,3 +1,4 @@
+import { readWorkbenchHost } from "../../workbenchHost";
 import { PRIMARY_LOCAL_ENVIRONMENT_ID, type DesktopEnvironmentBootstrap } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
@@ -293,6 +294,12 @@ export function resolvePrimaryEnvironmentHttpUrl(
 
 /** Null only for desktop with its local environment disabled; other hosts fall back to page origin. */
 export function readPrimaryEnvironmentTarget(): PrimaryEnvironmentTarget | null {
+  const host = readWorkbenchHost();
+  if (host)
+    return {
+      source: "configured",
+      target: { httpBaseUrl: host.httpBaseUrl, wsBaseUrl: host.wsBaseUrl },
+    };
   if (isLocalEnvironmentDisabled()) {
     return null;
   }

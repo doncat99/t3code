@@ -422,12 +422,10 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     ) ||
     (desktopBrowserFd !== undefined && desktopBrowserFd === desktopBrowserControlFd)
   ) {
-    return yield* Effect.fail(
-      new Schema.SchemaError(
-        new SchemaIssue.InvalidValue({
-          message: "Desktop browser requires two distinct inherited file descriptors >= 3.",
-        }),
-      ),
+    return yield* new Schema.SchemaError(
+      new SchemaIssue.InvalidValue({
+        message: "Desktop browser requires two distinct inherited file descriptors >= 3.",
+      }),
     );
   }
   const resourceMonitorPath = bootstrap?.resourceMonitorPath;

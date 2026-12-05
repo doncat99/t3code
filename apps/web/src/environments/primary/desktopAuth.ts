@@ -1,6 +1,9 @@
+import { readWorkbenchHost } from "../../workbenchHost";
 let desktopBearerTokenPromise: Promise<string> | null = null;
 
 export function readDesktopPrimaryBearerToken(): Promise<string | null> {
+  const host = readWorkbenchHost();
+  if (host) return host.readBearerToken();
   if (typeof window === "undefined") {
     return Promise.resolve(null);
   }

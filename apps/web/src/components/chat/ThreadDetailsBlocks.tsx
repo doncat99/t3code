@@ -1,3 +1,4 @@
+import { workbenchPortalContainer } from "~/workbenchHost";
 import {
   closestCenter,
   DndContext,
@@ -216,7 +217,7 @@ export function ThreadDetailsBlocks(props: {
             </div>
           ) : null}
         </DragOverlay>,
-        document.body,
+        workbenchPortalContainer(),
       )}
     </DndContext>
   );

@@ -1,8 +1,8 @@
+import { readWorkbenchHost, readWorkbenchLayout, subscribeWorkbenchLayout } from "../workbenchHost";
 import { type ServerLifecycleWelcomePayload } from "@t3tools/contracts";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
   Outlet,
-  retainSearchParams,
   Link,
   redirect,
   createRootRoute,
@@ -13,7 +13,7 @@ import {
 } from "@tanstack/react-router";
 import { msg, T, useGT, Var } from "gt-react";
 import { CheckIcon, CopyIcon } from "lucide-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 
 import { APP_DISPLAY_NAME, APP_VERSION } from "../branding";
 import { AppSidebarLayout } from "../components/AppSidebarLayout";
@@ -62,15 +62,12 @@ import { useAtomValue } from "@effect/atom-react";
 import { primaryServerConfigAtom, primaryServerWelcomeAtom } from "../state/server";
 import { readProject } from "../state/entities";
 import { ConversationLayoutContext, readConversationLayout } from "../conversationLayout";
-import { validateConversationRouteSearch } from "../components/chat/conversationHost.logic";
 
 import { getDesktopSnapShotBridge } from "../lib/desktopSnapShot";
 import { isChunkLoadError } from "../lib/chunkReloadGuard";
 import { shouldResumeSnapShotSetupOnStartup } from "../lib/snapShotSetupResume";
 
 export const Route = createRootRoute({
-  validateSearch: validateConversationRouteSearch,
-  search: { middlewares: [retainSearchParams(["layout", "parentOrigin"])] },
   beforeLoad: async ({ location }) => {
     // Guest links open on the owner's tunnel host in a browser with no T3 session, and must
     // not trigger pairing or an environment connection.
@@ -161,7 +158,14 @@ function RootRouteView() {
 }
 
 function RootRouteBranch() {
-  const [conversationLayout] = useState(() => readConversationLayout(window.location.search));
+  const hostLayout = useSyncExternalStore(
+    subscribeWorkbenchLayout,
+    readWorkbenchLayout,
+    readWorkbenchLayout,
+  );
+  const conversationLayout = readWorkbenchHost()
+    ? hostLayout
+    : readConversationLayout(window.location.search);
   const pathname = useLocation({ select: (location) => location.pathname });
   const { authGateState } = Route.useRouteContext();
   const primaryEnvironmentAuthenticated = authGateState.status === "authenticated";
@@ -248,7 +252,7 @@ function RootRouteBranch() {
         </>
       ) : (
         <FirstRunGate
-          enabled={primaryEnvironmentAuthenticated}
+          enabled={primaryEnvironmentAuthenticated && !readWorkbenchHost()}
           hostedStatic={authGateState.status === "hosted-static"}
         >
           {appHosts}

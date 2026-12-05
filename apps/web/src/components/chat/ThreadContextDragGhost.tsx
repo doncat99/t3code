@@ -1,3 +1,4 @@
+import { workbenchPortalContainer } from "~/workbenchHost";
 import { MessagesSquareIcon } from "lucide-react";
 import { createPortal } from "react-dom";
 
@@ -20,6 +21,6 @@ export function ThreadContextDragGhost() {
         </span>
       ) : null}
     </div>,
-    document.body,
+    workbenchPortalContainer(),
   );
 }

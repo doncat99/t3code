@@ -1,3 +1,4 @@
+import { workbenchPortalContainer } from "~/workbenchHost";
 import { Dialog as CommandDialogPrimitive } from "@base-ui/react/dialog";
 import { SearchIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
@@ -73,7 +74,7 @@ function CommandDialogPopup({
 }) {
   const popupRef = useRef<HTMLDivElement>(null);
   return (
-    <CommandDialogPortal>
+    <CommandDialogPortal container={workbenchPortalContainer()}>
       <CloseOpenPopups />
       <CommandDialogBackdrop onPointerDown={onBackdropPointerDown} />
       <CommandDialogViewport>

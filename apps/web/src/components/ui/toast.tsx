@@ -1,3 +1,4 @@
+import { workbenchPortalContainer } from "~/workbenchHost";
 import { Spinner } from "~/components/ui/spinner";
 
 import { Toast } from "@base-ui/react/toast";
@@ -589,7 +590,7 @@ function Toasts({ position }: { position: ToastPosition }) {
   }, [toasts]);
 
   return (
-    <Toast.Portal data-slot="toast-portal">
+    <Toast.Portal container={workbenchPortalContainer()} data-slot="toast-portal">
       <Toast.Viewport
         aria-label={gt("Notifications", { $context: "screen reader name of the toast area" })}
         className={cn(
@@ -734,7 +735,7 @@ function AnchoredToasts() {
   const gt = useGT();
 
   return (
-    <Toast.Portal data-slot="toast-portal-anchored">
+    <Toast.Portal container={workbenchPortalContainer()} data-slot="toast-portal-anchored">
       <Toast.Viewport
         aria-label={undefined}
         className="outline-none"

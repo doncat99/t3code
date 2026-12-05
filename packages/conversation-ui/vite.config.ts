@@ -1,4 +1,5 @@
 import tailwindcss from "../../apps/web/node_modules/@tailwindcss/vite/dist/index.mjs";
+import { parse, walk, generate } from "css-tree";
 import * as NodeFS from "node:fs";
 import * as NodeURL from "node:url";
 const path = (value: string) => NodeURL.fileURLToPath(new URL(value, import.meta.url));
@@ -42,12 +43,59 @@ export default {
         }
         this.emitFile({
           type: "asset",
-          fileName: "index.d.ts",
-          source: NodeFS.readFileSync(path("./src/public.d.ts"), "utf8"),
+          fileName: process.env.T3_WORKBENCH_BUILD ? "workbench.d.ts" : "index.d.ts",
+          source: NodeFS.readFileSync(
+            path(
+              process.env.T3_WORKBENCH_BUILD ? "./src/workbench-public.d.ts" : "./src/public.d.ts",
+            ),
+            "utf8",
+          ),
         });
       },
     },
   ],
+  css: {
+    postcss: {
+      plugins: [
+        {
+          postcssPlugin: "native-workbench-style-scope",
+          OnceExit(root) {
+            // The complete workbench entry is a separate build: native selectors cannot restyle its host.
+            if (!process.env.T3_WORKBENCH_BUILD) return;
+            root.walkRules((rule) => {
+              let parent = rule.parent;
+              while (parent) {
+                if (parent.type === "atrule" && /keyframes$/.test(parent.name)) return;
+                parent = parent.parent;
+              }
+              const selector = parse(rule.selector, { context: "selectorList" });
+              walk(selector, (node) => {
+                if (
+                  (node.type === "TypeSelector" && /^(html|body)$/.test(node.name)) ||
+                  (node.type === "PseudoClassSelector" && node.name === "root")
+                ) {
+                  Object.assign(node, {
+                    type: "PseudoClassSelector",
+                    name: "scope",
+                    children: null,
+                  });
+                }
+              });
+              rule.selector = generate(selector);
+            });
+            const nodes = [];
+            for (const node of root.nodes.slice()) {
+              if (node.type === "atrule" && /^(property|font-face|.*keyframes)$/.test(node.name))
+                continue;
+              node.remove();
+              nodes.push(node);
+            }
+            root.append({ name: "scope", params: "(.t3-native-workbench)", nodes });
+          },
+        },
+      ],
+    },
+  },
   define: { "import.meta.env.T3_CONVERSATION_EMBEDDED": "true" },
   resolve: {
     conditions: ["module", "production"],
@@ -59,13 +107,17 @@ export default {
       tailwindcss: path("../../apps/web/node_modules/tailwindcss"),
     },
   },
+  worker: { format: "es" },
   build: {
-    outDir: path("./dist"),
+    minify: true,
+    outDir: path(process.env.T3_WORKBENCH_BUILD ? "./dist-workbench" : "./dist"),
     rollupOptions: { external: [/^react(?:\/|$)/, /^react-dom(?:\/|$)/] },
     lib: {
-      entry: path("./src/index.tsx"),
+      entry: process.env.T3_WORKBENCH_BUILD
+        ? { workbench: path("./src/workbench.ts") }
+        : { index: path("./src/index.tsx") },
       formats: ["es"],
-      fileName: "index",
+      fileName: (_format, entryName) => `${entryName}.js`,
       cssFileName: "style",
     },
   },
