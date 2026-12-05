@@ -4,6 +4,7 @@ export interface ConversationHostCommand {
   readonly threadId: string;
   readonly text?: string;
   readonly requestId?: string;
+  readonly files?: File[];
 }
 export interface ConversationHostState {
   readonly threadId: string;
@@ -15,7 +16,7 @@ export interface ConversationHostState {
 }
 export interface ConversationHost {
   readContext(threadId: string): Promise<string | null>;
-  subscribe(listener: (command: ConversationHostCommand) => void): () => void;
+  subscribe(threadId: string, listener: (command: ConversationHostCommand) => void): () => void;
   onState(state: ConversationHostState): void;
 }
 

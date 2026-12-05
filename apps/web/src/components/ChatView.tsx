@@ -3405,13 +3405,20 @@ export default function ChatView(props: ChatViewProps) {
     promptRef.current = text;
     composerRef.current?.focusAtEnd();
   });
-  const hostSend = useStableCallback((text: string) => {
+  const hostSend = useStableCallback(async (text: string, files?: File[]) => {
     const composer = composerRef.current;
-    if (composer)
-      void onSend(undefined, "auto", "foreground", undefined, {
-        prompt: text,
-        sendContext: composer.getSendContext(),
-      });
+    const targetKey = composer?.getAttachmentTargetKey();
+    if (!composer || !activeThreadRef) throw new Error("The conversation composer is not ready.");
+    if (files?.length) {
+      const staged = await composer.attachFilesToThread(activeThreadRef, files, { focus: false });
+      if (!staged) throw new Error("The conversation attachments could not be staged.");
+    }
+    if (composerRef.current !== composer || composer.getAttachmentTargetKey() !== targetKey)
+      throw new Error("The conversation changed before the request could be sent.");
+    await onSend(undefined, "auto", "foreground", undefined, {
+      prompt: text,
+      sendContext: composer.getSendContext(),
+    });
   });
   const hostAssistant = serverProjection?.messages.findLast(
     (message) => message.role === "assistant",

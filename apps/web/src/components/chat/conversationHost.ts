@@ -13,7 +13,7 @@ export async function readConversationHostContext(threadId: string): Promise<str
 export function useConversationHost(input: {
   threadId: string | undefined;
   draft: (text: string) => void;
-  send: (text: string) => void;
+  send: (text: string, files?: File[]) => Promise<void>;
   stop: () => void;
   assistant: { id: string; text: string; runId: string | null } | undefined;
   working: boolean;
@@ -36,12 +36,24 @@ export function useConversationHost(input: {
       command.requestId
     ) {
       request.current = { id: command.requestId, previousAssistantId: input.assistant?.id };
-      input.send(command.text);
+      void input.send(command.text, command.files).catch((error: unknown) => {
+        host?.onState({
+          threadId: command.threadId,
+          requestId: command.requestId!,
+          runId: null,
+          content: "",
+          streaming: false,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      });
     }
     if (command.type === "stop") input.stop();
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribe to the native host's business actions while this thread is mounted
-  useEffect(() => host?.subscribe(receive), [host, receive]);
+  useEffect(
+    () => (input.threadId ? host?.subscribe(input.threadId, receive) : undefined),
+    [host, input.threadId, receive],
+  );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- return native assistant state to the host's preview/apply owner
   useEffect(() => {
     const current = request.current;
