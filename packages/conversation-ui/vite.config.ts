@@ -1,4 +1,5 @@
 import tailwindcss from "../../apps/web/node_modules/@tailwindcss/vite/dist/index.mjs";
+import react from "../../apps/web/node_modules/@vitejs/plugin-react/dist/index.js";
 import { parse, walk, generate } from "css-tree";
 import * as NodeFS from "node:fs";
 import * as NodeURL from "node:url";
@@ -6,6 +7,8 @@ const path = (value: string) => NodeURL.fileURLToPath(new URL(value, import.meta
 export default {
   base: "./",
   plugins: [
+    // Native views rely on the same compiler memoization as the upstream web build.
+    react({ compiler: true }),
     {
       name: "conversation-react-peers",
       enforce: "pre",
