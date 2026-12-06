@@ -21,6 +21,10 @@ export interface ConversationHost {
 
 export interface WorkbenchHostOptions {
   readonly conversation?: ConversationHost;
+  readonly branding?: {
+    readonly appName: string;
+    readonly markUrl?: string;
+  };
   readonly httpBaseUrl: string;
   readonly wsBaseUrl: string;
   readonly getPortalContainer?: () => HTMLElement;
@@ -52,6 +56,12 @@ export function configureWorkbenchHost(options: WorkbenchHostOptions): void {
     (!options.initialPath.startsWith("/") || options.initialPath.startsWith("//"))
   ) {
     throw new Error("Native workbench initialPath must be an internal route.");
+  }
+  if (options.branding && options.branding.appName.trim() === "") {
+    throw new Error("Native workbench branding requires a non-empty appName.");
+  }
+  if (options.branding?.markUrl && !options.branding.markUrl.startsWith("/")) {
+    throw new Error("Native workbench branding markUrl must be an app-local path.");
   }
   host = Object.freeze({ ...options, httpBaseUrl: http.href, wsBaseUrl: ws.href });
   setWorkbenchLayout(options.layout ?? "workbench");

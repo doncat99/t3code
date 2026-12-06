@@ -1,6 +1,13 @@
 import type { SVGProps } from "react";
+import { readWorkbenchHost } from "~/workbenchHost";
 
 export function T3Wordmark(props: SVGProps<SVGSVGElement>) {
+  const markUrl = readWorkbenchHost()?.branding?.markUrl;
+  if (markUrl) {
+    return (
+      <img aria-hidden={props["aria-hidden"]} className={props.className} src={markUrl} alt="" />
+    );
+  }
   return (
     <svg {...props} viewBox="15.5309 37 94.3941 56.96" xmlns="http://www.w3.org/2000/svg">
       <path

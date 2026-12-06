@@ -21,6 +21,40 @@ describe("embedded native workbench host", () => {
     expect(readBearerToken).toHaveBeenCalledOnce();
   });
 
+  it("exposes the host brand before native app modules initialize", async () => {
+    const { configureWorkbenchHost, readWorkbenchHost } = await import("./workbenchHost");
+    configureWorkbenchHost({
+      httpBaseUrl: "http://127.0.0.1:13775",
+      wsBaseUrl: "ws://127.0.0.1:13775",
+      branding: { appName: "OntoScience", markUrl: "/app-icon.png" },
+      readBearerToken: async () => "token",
+    });
+    const { APP_BASE_NAME } = await import("./branding");
+    expect(readWorkbenchHost()?.branding).toEqual({
+      appName: "OntoScience",
+      markUrl: "/app-icon.png",
+    });
+    expect(APP_BASE_NAME).toBe("OntoScience");
+  });
+
+  it("rejects an empty hosted app name or a non-app-local mark", async () => {
+    const { configureWorkbenchHost } = await import("./workbenchHost");
+    const base = {
+      httpBaseUrl: "http://127.0.0.1:1",
+      wsBaseUrl: "ws://127.0.0.1:1",
+      readBearerToken: async () => "token",
+    };
+    expect(() => configureWorkbenchHost({ ...base, branding: { appName: " " } })).toThrow(
+      "appName",
+    );
+    expect(() =>
+      configureWorkbenchHost({
+        ...base,
+        branding: { appName: "OntoScience", markUrl: "https://example.com/mark.svg" },
+      }),
+    ).toThrow("app-local");
+  });
+
   it("rejects mismatched environments and transport downgrade", async () => {
     const { configureWorkbenchHost } = await import("./workbenchHost");
     expect(() =>

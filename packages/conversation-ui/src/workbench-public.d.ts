@@ -22,6 +22,10 @@ export interface ConversationHost {
 
 export interface WorkbenchHostOptions {
   readonly conversation?: ConversationHost;
+  readonly branding?: {
+    readonly appName: string;
+    readonly markUrl?: string;
+  };
   readonly httpBaseUrl: string;
   readonly wsBaseUrl: string;
   readonly getPortalContainer?: () => HTMLElement;
