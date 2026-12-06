@@ -1765,11 +1765,11 @@ function codexStdioMcpServerNames(mcpServers: unknown): ReadonlyArray<string> {
     .map(([name]) => name);
 }
 
-function codexThreadRuntimeParams(input: {
+export function codexThreadRuntimeParams(input: {
   readonly threadId: ThreadId | null;
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
   readonly stdioMcpServers?: ReadonlyArray<string>;
-  readonly modelSelection?: { readonly model: string };
+  readonly modelSelection?: ModelSelection;
   readonly runtimePolicy?: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
   readonly reasoningEffort?: string | undefined;
 }): {
@@ -1787,11 +1787,16 @@ function codexThreadRuntimeParams(input: {
           http_headers: { Authorization: mcpSession.authorizationHeader },
         };
   const tools = mcpSession?.tools ?? McpProviderSession.EMPTY_MCP_PROVIDER_SESSION_TOOLS;
+  const verbosity =
+    input.modelSelection === undefined
+      ? undefined
+      : getModelSelectionStringOptionValue(input.modelSelection, "verbosity");
   return {
     ...(input.runtimePolicy?.cwd == null ? {} : { cwd: input.runtimePolicy.cwd }),
     ...(input.modelSelection === undefined ? {} : { model: input.modelSelection.model }),
     config: {
       ...CODEX_THREAD_CONFIG,
+      ...(verbosity === undefined ? {} : { model_verbosity: verbosity }),
       ...(input.reasoningEffort === undefined
         ? {}
         : { model_reasoning_effort: input.reasoningEffort }),
@@ -4832,6 +4837,22 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             });
             const { ordinal, startedAt } = yield* resolveItemPosition(input.context, input.item.id);
             const patterns = webSearchPatterns(input.item);
+            const action = input.item.action;
+            const sourceUrl =
+              action?.type === "openPage" || action?.type === "findInPage"
+                ? trimText(action.url)
+                : undefined;
+            let results: Array<{ url: string }> | undefined;
+            if (sourceUrl !== undefined) {
+              try {
+                const url = new URL(sourceUrl);
+                if (url.protocol === "http:" || url.protocol === "https:") {
+                  results = [{ url: sourceUrl }];
+                }
+              } catch {
+                // A provider's opaque reference is not a clickable web source.
+              }
+            }
             const { status } = input;
             const node: OrchestrationV2ExecutionNode = {
               id: nodeId,
@@ -4867,6 +4888,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               updatedAt,
               type: "web_search",
               ...(patterns.length === 0 ? {} : { patterns: [...patterns] }),
+              ...(results === undefined ? {} : { results }),
             };
             return { node, turnItem };
           },
@@ -8443,6 +8465,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   threadId: turnInput.threadId,
                   mcpSession,
                   stdioMcpServers,
+                  modelSelection: turnInput.modelSelection,
                   reasoningEffort: codexReasoningEffort(models, turnInput.modelSelection),
                 }),
               }).pipe(withAppServerDeadline("thread/resume"));

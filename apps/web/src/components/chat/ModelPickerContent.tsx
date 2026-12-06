@@ -30,6 +30,7 @@ import {
 import { ChevronRightIcon } from "lucide-react";
 import { ModelListRow } from "./ModelListRow";
 import { ModelPickerSidebar } from "./ModelPickerSidebar";
+import { readWorkbenchHost } from "../../workbenchHost";
 import { useProviderWorkspaceSnapshotRefresh } from "./useProviderWorkspaceSnapshotRefresh";
 import { getProviderStatusMessage, hasProviderSetup } from "./ProviderStatusBanner";
 import {
@@ -79,6 +80,7 @@ import { hasRuntimeModelCatalog } from "../../providerModels";
 type ModelPickerItem = {
   slug: string;
   name: string;
+  details?: ModelEsque["details"];
   shortName?: string;
   subProvider?: string;
   badge?: "new";
@@ -444,6 +446,12 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       ) {
         return props.activeInstanceId;
       }
+      if (readWorkbenchHost()) {
+        const hostDefault = instanceEntries.find(
+          (entry) => entry.instanceId === "hostDefault" && isProviderInstancePickerReady(entry),
+        );
+        return hostDefault?.instanceId ?? props.activeInstanceId;
+      }
       const hasPickableFavorite = favorites.some((favorite) => {
         const entry = instanceEntries.find((entry) => entry.instanceId === favorite.provider);
         return (
@@ -612,6 +620,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
         out.push({
           slug: model.slug,
           name: model.name,
+          ...(model.details ? { details: model.details } : {}),
           ...(model.shortName ? { shortName: model.shortName } : {}),
           ...(model.subProvider ? { subProvider: model.subProvider } : {}),
           ...(model.badge ? { badge: model.badge } : {}),
@@ -681,7 +690,17 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     return disabled;
   })();
   const sidebarInstanceEntries = (() => {
-    const enabledEntries = instanceEntries.filter(isProviderInstancePickerVisible);
+    const enabledEntries = instanceEntries.filter((entry) =>
+      isProviderInstancePickerVisible(entry, readWorkbenchHost() !== undefined),
+    );
+    if (readWorkbenchHost()) {
+      const hostDefaultIndex = enabledEntries.findIndex(
+        (entry) => entry.instanceId === "hostDefault",
+      );
+      if (hostDefaultIndex > 0) {
+        enabledEntries.unshift(...enabledEntries.splice(hostDefaultIndex, 1));
+      }
+    }
     if (!isLocked) {
       return enabledEntries;
     }
@@ -983,7 +1002,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
             onSelectInstance={handleSelectInstance}
             onFocusSearch={focusSearchInput}
             instanceEntries={sidebarInstanceEntries}
-            showFavorites
+            showFavorites={readWorkbenchHost() === undefined}
             {...(selectableUnavailableInstanceIds ? { selectableUnavailableInstanceIds } : {})}
             {...(lockedDisabledInstanceIds
               ? {
@@ -1218,6 +1237,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                     index={index}
                     slug={model.slug}
                     name={model.name}
+                    details={model.details}
                     subProvider={model.subProvider}
                     instanceId={model.instanceId}
                     driverKind={model.driverKind}

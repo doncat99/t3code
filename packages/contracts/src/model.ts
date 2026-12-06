@@ -116,10 +116,21 @@ export const ModelCapabilityProfiles = Schema.Record(
 );
 export type ModelCapabilityProfiles = typeof ModelCapabilityProfiles.Type;
 
+/** Factual model-bank metadata; omitted fields mean unknown, not unsupported. */
+export const ModelDetails = Schema.Struct({
+  contextWindowTokens: Schema.optional(Schema.Number),
+  description: Schema.optional(Schema.String),
+  abilities: Schema.optional(Schema.Array(Schema.String)),
+  reasoningLevels: Schema.optional(Schema.Array(Schema.String)),
+  verbosityLevels: Schema.optional(Schema.Array(Schema.String)),
+});
+export type ModelDetails = typeof ModelDetails.Type;
+
 export const CustomModelEntry = Schema.Struct({
   slug: TrimmedNonEmptyString,
   name: Schema.optional(TrimmedNonEmptyString),
   capabilities: Schema.optional(ModelCapabilities),
+  details: Schema.optional(ModelDetails),
 });
 export type CustomModelEntry = typeof CustomModelEntry.Type;
 

@@ -99,6 +99,7 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
   iconClassName?: string;
   badgeClassName?: string;
   indicatorBackground?: string;
+  iconUrl?: string | undefined;
 }) {
   const Icon = PROVIDER_ICON_BY_PROVIDER[props.driverKind] ?? null;
   const packageIcon = providerClients.get(props.driverKind)?.icon;
@@ -130,7 +131,9 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
       style={accentStyle}
       data-provider-accent-color={accentColor}
     >
-      {isAcpRegistry ? (
+      {props.iconUrl ? (
+        <img className={cn("size-5 shrink-0", iconClassName)} src={props.iconUrl} alt="" />
+      ) : isAcpRegistry ? (
         <AcpRegistryAgentIcon
           className={cn("size-5 rounded-none bg-transparent", iconClassName)}
           fallbackClassName="size-full"

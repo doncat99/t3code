@@ -89,6 +89,50 @@ function Column() {
   );
 }
 
+it("persists the supported output detail selection through native model options", async () => {
+  function OutputDetail() {
+    const [options, setOptions] = useState<ReadonlyArray<ProviderOptionSelection>>([]);
+    const traits = traitsInput(options, (next) => setOptions(next ?? []));
+    return (
+      <>
+        <ComposerEffortColumn
+          traits={{
+            ...traits,
+            models: [
+              {
+                ...models[0]!,
+                capabilities: createModelCapabilities({
+                  optionDescriptors: [
+                    {
+                      id: "verbosity",
+                      label: "Output detail",
+                      type: "select",
+                      currentValue: "low",
+                      options: [
+                        { id: "low", label: "Low", isDefault: true },
+                        { id: "high", label: "High" },
+                      ],
+                    },
+                  ],
+                }),
+              },
+            ],
+          }}
+        />
+        <output aria-label="Saved options">{JSON.stringify(options)}</output>
+      </>
+    );
+  }
+  await using screen = await render(<OutputDetail />, { router: false });
+  await userEvent.click(screen.getByRole("button", { name: "Output detail: Low" }));
+  await expect.element(page.getByRole("menuitemradio")).toHaveLength(2);
+  await userEvent.click(page.getByRole("menuitemradio", { name: "High" }));
+  await expect.element(screen.getByRole("button", { name: "Output detail: High" })).toBeVisible();
+  await expect
+    .element(screen.getByRole("status", { name: "Saved options" }))
+    .toHaveTextContent('[{"id":"verbosity","value":"high"}]');
+});
+
 it("draws an agent's reasoning as bars and keeps its mode out of the levels", async () => {
   await using screen = await render(<Column />, { router: false }); // no routes involved
   const status = screen.getByRole("status");

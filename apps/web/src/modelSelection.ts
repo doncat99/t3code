@@ -64,6 +64,7 @@ export function readInstanceCustomModels(
 export interface AppModelOption {
   slug: string;
   name: string;
+  details?: ServerProvider["models"][number]["details"];
   shortName?: string;
   subProvider?: string;
   aliases?: ReadonlyArray<string>;
@@ -100,6 +101,7 @@ function toAppModelOption(
   const option: AppModelOption = {
     slug: model.slug,
     name: model.name,
+    ...(model.details ? { details: model.details } : {}),
     isCustom: model.isCustom,
   };
   const shortName = resolveModelShortName(model, driverKind);

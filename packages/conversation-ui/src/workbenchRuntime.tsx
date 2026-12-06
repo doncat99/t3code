@@ -7,6 +7,7 @@ import { startAppServices } from "../../../apps/web/src/appInit";
 import { whenLocaleReady } from "../../../apps/web/src/i18n/runtime";
 import {
   setWorkbenchLayout,
+  readWorkbenchLayout,
   workbenchPortalContainer,
   type WorkbenchHostOptions,
 } from "../../../apps/web/src/workbenchHost";
@@ -18,6 +19,9 @@ export async function createWorkbench(options: WorkbenchHostOptions) {
     hostOwnsAppearance: true,
   });
   await router.load();
+  router.subscribe("onResolved", () => {
+    if (readWorkbenchLayout() === "workbench") options.onPathChange?.(router.state.location.href);
+  });
   await whenLocaleReady();
   const rootContainer = document.createElement("div");
   rootContainer.style.display = "contents";

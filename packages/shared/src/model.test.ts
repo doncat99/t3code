@@ -152,6 +152,17 @@ describe("applyClaudePromptEffortPrefix", () => {
 });
 
 describe("readCustomModelEntries", () => {
+  it("preserves hosted factual detail through native custom-model decoding", () => {
+    const details = {
+      contextWindowTokens: 1_050_000,
+      abilities: ["vision"],
+      reasoningLevels: ["none", "max"],
+      verbosityLevels: ["low", "high"],
+    };
+    expect(readCustomModelEntries([{ slug: "hosted", details }])).toEqual([
+      { slug: "hosted", name: "hosted", capabilities: null, details },
+    ]);
+  });
   const capabilities: ModelCapabilities = {
     optionDescriptors: [
       {

@@ -1,4 +1,4 @@
-import { readConversationHostContext } from "./conversationHost";
+import { readConversationHostContext, submitConversationHostTurn } from "./conversationHost";
 import * as Equal from "effect/Equal";
 import { msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -864,7 +864,10 @@ export function useComposerSend(input: ComposerSendInput) {
       // in place instead of dispatching a new turn.
       await queuedRunEdit.saveEdit(
         {
-          modelSelection: ctxSelectedModelSelection,
+          modelSelection: {
+            ...ctxSelectedModelSelection,
+            options: ctxSelectedModelSelection.options ?? [],
+          },
           prompt: promptForSend,
           images: composerImages,
           files: composerFiles,
@@ -1160,8 +1163,41 @@ export function useComposerSend(input: ComposerSendInput) {
     const messageCreatedAt = new Date().toISOString();
     let hostContext: string | null;
     try {
-      hostContext = await readConversationHostContext(threadIdForSend);
+      const draftBeforeHost = useComposerDraftStore
+        .getState()
+        .getComposerDraft(composerDraftTarget);
+      sendInFlightRef.current = true;
+      const handledByHost = await submitConversationHostTurn({
+        threadId: threadIdForSend,
+        text: messageTextForSend,
+        files: [
+          ...composerImages.map((image) => image.file),
+          ...composerFilesSnapshot.flatMap((file) => (file.file ? [file.file] : [])),
+        ],
+        attachmentCount: composerAttachmentsSnapshot.length,
+        modelSelection: {
+          ...ctxSelectedModelSelection,
+          options: ctxSelectedModelSelection.options ?? [],
+        },
+      });
+      sendInFlightRef.current = false;
+      if (handledByHost) {
+        if (
+          isCurrentRouteThread() &&
+          !composerDraftContentChanged(
+            draftBeforeHost,
+            useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
+          )
+        ) {
+          clearComposerDraftContent(composerDraftTarget);
+          promptRef.current = "";
+          composerRef.current?.resetCursorState();
+        }
+        return;
+      }
+      hostContext = await readConversationHostContext(threadIdForSend, messageTextForSend);
     } catch (error) {
+      sendInFlightRef.current = false;
       setThreadError(
         threadIdForSend,
         error instanceof Error ? error.message : m(msg("Business context is unavailable.")),

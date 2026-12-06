@@ -7,6 +7,7 @@ import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { cn } from "~/lib/utils";
 import type { MessageResolver } from "../../i18n/messages";
+import { readWorkbenchHost } from "../../workbenchHost";
 import {
   isProviderInstancePickerReady,
   shouldShowInstanceBadge,
@@ -65,6 +66,8 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
     props.selectableUnavailableInstanceIds?.has(props.entry.instanceId) ?? false;
   const isDisabled = (isUnavailable && !unavailableSelectionIsReachable) || isContextDisabled;
   const showInstanceBadge = shouldShowInstanceBadge(props.entry, props.instanceEntries);
+  const hostMarkUrl =
+    props.entry.instanceId === "hostDefault" ? readWorkbenchHost()?.branding?.markUrl : undefined;
   const tooltip = isUnavailable
     ? describeUnavailableInstance(props.entry, props.messageResolver)
     : isContextDisabled
@@ -103,6 +106,7 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
         accentColor={props.entry.accentColor}
         acpRegistryAgentId={props.entry.acpRegistryAgentId}
         acpRegistryIconUrl={props.entry.acpRegistryIconUrl}
+        iconUrl={hostMarkUrl}
         showBadge={showInstanceBadge}
         className="size-6 z-30"
         iconClassName="size-5"

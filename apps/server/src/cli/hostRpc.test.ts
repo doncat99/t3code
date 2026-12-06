@@ -40,6 +40,22 @@ it.effect("reads UTF-8 requests split across chunks", () =>
   }),
 );
 
+it.effect("admits scoped native message search", () =>
+  Effect.gen(function* () {
+    const request = {
+      method: "orchestration.searchThreads",
+      params: {
+        query: "battery",
+        projectIds: ["project"],
+        excludedThreadIds: ["current"],
+        includeItemIds: true,
+        limit: 8,
+      },
+    };
+    expect(yield* read([new TextEncoder().encode(JSON.stringify(request))])).toEqual(request);
+  }),
+);
+
 it.effect("rejects oversized input before reading the remainder", () =>
   Effect.gen(function* () {
     let consumed = false;

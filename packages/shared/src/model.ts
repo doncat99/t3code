@@ -2,6 +2,7 @@ import {
   type CustomModelSetting,
   MODEL_SLUG_ALIASES_BY_PROVIDER,
   ModelCapabilities,
+  ModelDetails,
   type ModelSelection,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -433,9 +434,11 @@ export interface CustomModelDefinition {
   readonly slug: string;
   readonly name: string;
   readonly capabilities: ModelCapabilities | null;
+  readonly details?: ModelDetails;
 }
 
 const decodeCustomModelCapabilities = Schema.decodeUnknownOption(ModelCapabilities);
+const decodeModelDetails = Schema.decodeUnknownOption(ModelDetails);
 
 export function readCustomModelEntries(value: unknown): CustomModelDefinition[] {
   if (!Array.isArray(value)) return [];
@@ -446,7 +449,7 @@ export function readCustomModelEntries(value: unknown): CustomModelDefinition[] 
       typeof raw === "string"
         ? { slug: raw }
         : raw !== null && typeof raw === "object"
-          ? (raw as { slug?: unknown; name?: unknown; capabilities?: unknown })
+          ? (raw as { slug?: unknown; name?: unknown; capabilities?: unknown; details?: unknown })
           : null;
     if (!record) continue;
     const slug = normalizeCustomModelSlug(typeof record.slug === "string" ? record.slug : null);
@@ -461,6 +464,9 @@ export function readCustomModelEntries(value: unknown): CustomModelDefinition[] 
     entries.push({
       slug,
       name,
+      ...(record.details === undefined
+        ? {}
+        : { details: Option.getOrThrow(decodeModelDetails(record.details)) }),
       capabilities: capabilities
         ? createModelCapabilities({ optionDescriptors: capabilities.optionDescriptors ?? [] })
         : null,
@@ -472,9 +478,10 @@ export function readCustomModelEntries(value: unknown): CustomModelDefinition[] 
 export function toCustomModelSetting(entry: CustomModelDefinition): CustomModelSetting {
   const descriptors = entry.capabilities?.optionDescriptors ?? [];
   const name = entry.name !== entry.slug ? entry.name : undefined;
-  if (!name && descriptors.length === 0) return entry.slug;
+  if (!name && descriptors.length === 0 && !entry.details) return entry.slug;
   return {
     slug: entry.slug,
+    ...(entry.details ? { details: entry.details } : {}),
     ...(name ? { name } : {}),
     ...(descriptors.length > 0
       ? { capabilities: createModelCapabilities({ optionDescriptors: descriptors }) }

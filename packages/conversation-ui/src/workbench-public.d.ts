@@ -15,9 +15,37 @@ export interface ConversationHostState {
   readonly error: string | null;
 }
 export interface ConversationHost {
-  readContext(threadId: string): Promise<string | null>;
+  submitTurn?(event: {
+    threadId: string;
+    text: string;
+    files?: File[];
+    attachmentCount: number;
+    modelSelection: {
+      instanceId: string;
+      model: string;
+      options: ReadonlyArray<{ id: string; value: string | boolean }>;
+    };
+  }): Promise<boolean>;
+  readContext(threadId: string, prompt?: string): Promise<string | null>;
   subscribe(threadId: string, listener: (command: ConversationHostCommand) => void): () => void;
   onState(state: ConversationHostState): void;
+  readMessageFeedback?(event: {
+    threadId: string;
+    messageId: string;
+    itemId: string;
+  }): Promise<"up" | "down" | null>;
+  onMessageAction?(event: {
+    threadId: string;
+    messageId: string;
+    itemId: string;
+    action: "rate-up" | "rate-down" | "clear";
+  }): void | Promise<void>;
+  onAssistantMessage?(message: {
+    readonly threadId: string;
+    readonly messageId: string;
+    readonly updatedAt: string;
+    readonly text: string;
+  }): void;
 }
 
 export interface WorkbenchHostOptions {
@@ -37,6 +65,7 @@ export interface WorkbenchHostOptions {
   ) => void;
   readonly readBearerToken: () => Promise<string>;
   readonly initialPath?: string;
+  readonly onPathChange?: (path: string) => void;
   readonly layout?: "workbench" | "conversation" | "compact";
 }
 export interface NativeWorkbench {

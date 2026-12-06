@@ -34,6 +34,63 @@ const layerTest = Layer.mergeAll(
 ).pipe(Layer.provideMerge(SqlitePersistence.layerMemory));
 
 const providerInstanceId = ProviderInstanceId.make("codex");
+
+it.effect("pages every native message with stable ties and Project isolation", () =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const search = yield* ThreadSearch.ThreadSearch;
+    const sql = yield* SqlClient.SqlClient;
+    const project = ProjectId.make("material-project");
+    const other = ProjectId.make("other-material-project");
+    const root = ThreadId.make("material-root");
+    yield* createProject(project);
+    yield* createProject(other);
+    yield* Effect.forEach(
+      [
+        thread(root, project),
+        thread(ThreadId.make("material-foreign"), other),
+        message(root, "material-a", "user", "first material"),
+        message(root, "material-b", "assistant", "second material"),
+        message(ThreadId.make("material-foreign"), "material-foreign", "user", "foreign material"),
+      ],
+      projections.apply,
+      { discard: true },
+    );
+    for (const id of ["material-a", "material-b", "material-foreign"]) {
+      yield* sql`INSERT INTO orchestration_v2_projection_turn_items (
+        turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
+        parent_item_id, ordinal, type, status, updated_at, payload_json
+      ) VALUES (${`item:${id}`}, ${id === "material-foreign" ? "material-foreign" : root},
+        'material-run', NULL, NULL, NULL, NULL, 1, 'user_message', 'completed',
+        ${DateTime.formatIso(at(1))}, ${JSON.stringify({ messageId: id })})`;
+    }
+    const first = yield* search.pageMessageMaterials({ projectIds: [project], limit: 1 });
+    assert.deepEqual(
+      first.materials.map((row) => row.messageId),
+      ["material-a"],
+    );
+    assert.isTrue(first.hasMore);
+    const second = yield* search.pageMessageMaterials({
+      projectIds: [project],
+      limit: 1,
+      after: { id: first.materials[0]!.id, updatedAt: first.materials[0]!.updatedAt },
+    });
+    assert.deepEqual(
+      second.materials.map((row) => row.messageId),
+      ["material-b"],
+    );
+    assert.isFalse(second.hasMore);
+    const filtered = yield* search.pageMessageMaterials({
+      projectIds: [project],
+      limit: 5,
+      query: "second",
+    });
+    assert.deepEqual(
+      filtered.materials.map((row) => row.messageId),
+      ["material-b"],
+    );
+  }).pipe(Effect.provide(layerTest)),
+);
 const at = (minute: number) => DateTime.makeUnsafe(Date.UTC(2026, 8, 27, 0, minute));
 
 const createProject = (projectId: ProjectId) =>
@@ -264,6 +321,18 @@ it.layer(layerTest)("ThreadSearch", (it) => {
       ];
       yield* Effect.forEach(events, projections.apply, { discard: true });
 
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_turn_items (
+          turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
+          parent_item_id, ordinal, type, status, updated_at, payload_json
+        ) VALUES (
+          'item:both-user-new', ${both}, 'run:both', NULL, NULL, NULL,
+          NULL, 1, 'user_message', 'completed', ${DateTime.formatIso(at(2))},
+          ${JSON.stringify({ messageId: "both-user-new" })}
+        )
+      `;
+
       const result = yield* search.search({ query: "NEEDLE", limit: 20 });
       assert.deepEqual(
         result.matches
@@ -275,6 +344,24 @@ it.layer(layerTest)("ThreadSearch", (it) => {
         ],
       );
       assert.lengthOf((yield* search.search({ query: "needle", limit: 1 })).matches, 1);
+      const precise = yield* search.search({
+        query: "needle",
+        projectIds: [project],
+        includeItemIds: true,
+      });
+      assert.equal(
+        precise.matches.find((match) => match.threadId === both)?.itemId,
+        "item:both-user-new",
+      );
+      const excluded = yield* search.search({
+        query: "needle",
+        limit: 1,
+        excludedThreadIds: [both],
+      });
+      assert.deepEqual(
+        excluded.matches.map((match) => match.threadId),
+        [assistantOnly],
+      );
       assert.deepEqual((yield* search.search({ query: "ne%le" })).matches, []);
     }),
   );

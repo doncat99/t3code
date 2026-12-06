@@ -1,4 +1,8 @@
-import { type ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts";
+import {
+  type ModelDetails,
+  type ProviderDriverKind,
+  type ProviderInstanceId,
+} from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
 import { CheckIcon, StarIcon } from "lucide-react";
@@ -16,6 +20,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
   index: number;
   slug: string;
   name: string;
+  details?: ModelDetails | undefined;
   subProvider?: string | undefined;
   instanceId: ProviderInstanceId;
   driverKind: ProviderDriverKind;
@@ -103,6 +108,19 @@ export const ModelListRow = memo(function ModelListRow(props: {
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5">
+        {props.details?.contextWindowTokens ? (
+          <SharedTooltipTrigger
+            render={
+              <span className="rounded bg-muted px-1 font-mono text-3xs text-muted-foreground">
+                {Intl.NumberFormat(undefined, {
+                  notation: "compact",
+                  maximumFractionDigits: 2,
+                }).format(props.details.contextWindowTokens)}
+              </span>
+            }
+            label={gt`Context length (tokens)`}
+          />
+        ) : null}
         <SharedTooltipTrigger
           render={
             <Button

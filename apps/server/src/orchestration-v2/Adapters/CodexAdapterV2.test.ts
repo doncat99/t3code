@@ -152,6 +152,28 @@ describe("CodexAdapterV2 assistant message streaming", () => {
 });
 
 describe("CodexAdapterV2 runtime policy", () => {
+  it("loads output verbosity into native thread config and reloads when it changes", () => {
+    const selection: ModelSelection = {
+      instanceId: ProviderInstanceId.make("codex"),
+      model: "gpt-5.4",
+      options: [{ id: "verbosity", value: "high" }],
+    };
+    const params = CodexAdapterV2.codexThreadRuntimeParams({
+      threadId: ThreadId.make("verbosity-thread"),
+      mcpSession: undefined,
+      modelSelection: selection,
+    });
+    assert.equal(params.config.model_verbosity, "high");
+    assert.deepEqual(CodexAdapterV2.normalizeCodexThreadLoadModelSelection(selection), selection);
+    assert.notDeepEqual(
+      CodexAdapterV2.normalizeCodexThreadLoadModelSelection(selection),
+      CodexAdapterV2.normalizeCodexThreadLoadModelSelection({
+        ...selection,
+        options: [{ id: "verbosity", value: "low" }],
+      }),
+    );
+  });
+
   it.effect.each([false, true])(
     "selects native collaboration modes without prompt overrides with hasT3Mcp=%s",
     (hasT3Mcp) =>
@@ -4221,6 +4243,88 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         ),
       ),
     ),
+  );
+
+  it.effect.each([
+    {
+      type: "openPage",
+      url: "https://example.org/evidence",
+      expected: [{ url: "https://example.org/evidence" }],
+    },
+    {
+      type: "findInPage",
+      url: "http://example.org/evidence",
+      expected: [{ url: "http://example.org/evidence" }],
+    },
+    { type: "openPage", url: "javascript:alert(1)", expected: undefined },
+    { type: "openPage", url: "not-a-url", expected: undefined },
+  ] as const)(
+    "preserves only real HTTP sources from web search $type $url",
+    ({ type, url, expected }) =>
+      Effect.gen(function* () {
+        const nativeThreadId = "web-source-thread",
+          nativeTurnId = "web-source-turn";
+        const item = {
+          type: "webSearch",
+          id: "web-source",
+          query: "evidence",
+          action: {
+            type,
+            url,
+            ...(type === "findInPage" ? { pattern: "evidence" } : {}),
+          },
+        };
+        const harness = yield* makeCodexReplayHarness(
+          makeCodexReplayTranscript({
+            scenario: `web-source-${type}`,
+            entries: [
+              ...codexReplayPreamble({ nativeThreadId, nativeTurnId, prompt: "Find evidence." }),
+              ...(["item/started", "item/completed"] as const).map((method) => ({
+                type: "emit_inbound" as const,
+                label: method,
+                frame: { method, params: { threadId: nativeThreadId, turnId: nativeTurnId, item } },
+              })),
+              {
+                type: "emit_inbound",
+                label: "complete",
+                frame: {
+                  method: "turn/completed",
+                  params: {
+                    threadId: nativeThreadId,
+                    turn: makeCodexReplayTurn({ id: nativeTurnId, status: "completed" }),
+                  },
+                },
+              },
+            ],
+          }),
+        );
+        yield* harness.runtime.startTurn(
+          makeCodexTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make("web-source-attempt"),
+            text: "Find evidence.",
+          }),
+        );
+        yield* harness.firstTerminal;
+        const items = harness.events.flatMap((event) =>
+          event.type === "turn_item.updated" && event.turnItem.type === "web_search"
+            ? [event.turnItem]
+            : [],
+        );
+        assert.equal(items.length, 2);
+        for (const projected of items) assert.deepEqual(projected.results, expected);
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
   );
 
   it.effect.each([

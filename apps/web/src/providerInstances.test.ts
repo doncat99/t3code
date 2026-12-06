@@ -48,6 +48,7 @@ it("keeps host-injected Default out of the ordinary provider picker", () => {
   ]);
   expect(hostedDefault).toBeDefined();
   expect(isProviderInstancePickerVisible(hostedDefault!)).toBe(false);
+  expect(isProviderInstancePickerVisible(hostedDefault!, true)).toBe(true);
 });
 
 const model = (slug: string, isCustom = false, isDefault = false) => ({

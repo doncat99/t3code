@@ -443,7 +443,8 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
       )}
       {...pointerFocusProps}
       onClick={(event) => {
-        if (stopPhase === "landed") {
+        // Guard repeat Stop clicks from resuming the old turn, not a new draft's send.
+        if (stopPhase === "landed" && showResume) {
           event.preventDefault();
           return;
         }

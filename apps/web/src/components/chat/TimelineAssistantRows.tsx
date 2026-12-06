@@ -3,10 +3,11 @@ import { MessageId, type TurnItemId } from "@t3tools/contracts";
 import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
 import { agentWorkingDirectories } from "@t3tools/client-runtime/workspace-basename-lookup";
 import { T, useGT, useMessages } from "gt-react";
-import { use, useState } from "react";
+import { use, useEffect, useState } from "react";
 import { type ChatMessage } from "../../types";
 import ChatMarkdown from "../ChatMarkdown";
-import { GitForkIcon, ReplyIcon } from "lucide-react";
+import { GitForkIcon, ReplyIcon, ThumbsUpIcon, ThumbsDownIcon } from "lucide-react";
+import { readWorkbenchHost } from "../../workbenchHost";
 import { captureAssistantMessageOpening } from "~/lib/assistantTextSelection";
 import { responseContextRecord } from "~/lib/composerContextRecords";
 import { Button } from "../ui/button";
@@ -233,6 +234,17 @@ function AssistantMessageMeta({
         showCopyButton={showCopyButton}
         streaming={copyStreaming}
       />
+      {!message.streaming &&
+      projectedItem?.item.type === "assistant_message" &&
+      ctx.threadRef &&
+      readWorkbenchHost()?.conversation?.onMessageAction ? (
+        <AssistantFeedback
+          key={`${ctx.threadRef.threadId}:${message.id}:${projectedItem.sourceItemId}`}
+          threadId={ctx.threadRef.threadId}
+          messageId={message.id}
+          itemId={projectedItem.sourceItemId}
+        />
+      ) : null}
       {projectedItem?.item.type === "assistant_message" ? (
         <AssistantForkButton projectedItem={projectedItem} />
       ) : null}
@@ -248,6 +260,78 @@ function AssistantMessageMeta({
         </SharedTooltipTrigger>
       )}
     </div>
+  );
+}
+
+function AssistantFeedback({
+  threadId,
+  messageId,
+  itemId,
+}: {
+  threadId: string;
+  messageId: string;
+  itemId: string;
+}) {
+  const gt = useGT();
+  const [rating, setRating] = useState<"up" | "down" | null>(null);
+  const [busy, setBusy] = useState(true);
+  const [error, setError] = useState<string>();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- read persisted business feedback from the host owner for this exact native item
+  useEffect(() => {
+    let active = true;
+    const read = readWorkbenchHost()?.conversation?.readMessageFeedback;
+    void (read ? read({ threadId, messageId, itemId }) : Promise.resolve(null))
+      .then((value) => {
+        if (active) setRating(value);
+      })
+      .catch(() => {
+        if (active) setError(gt`Feedback could not be loaded.`);
+      })
+      .finally(() => {
+        if (active) setBusy(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [gt, threadId, messageId, itemId]);
+  return (
+    <>
+      {(["up", "down"] as const).map((value) => {
+        const Icon = value === "up" ? ThumbsUpIcon : ThumbsDownIcon;
+        const label = value === "up" ? gt`Helpful response` : gt`Unhelpful response`;
+        return (
+          <Button
+            key={value}
+            variant="ghost"
+            size="icon-xs"
+            aria-label={label}
+            title={label}
+            aria-pressed={rating === value}
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              setError(undefined);
+              const next = rating === value ? null : value;
+              try {
+                await readWorkbenchHost()?.conversation?.onMessageAction?.({
+                  threadId,
+                  messageId,
+                  itemId,
+                  action: next === null ? "clear" : next === "up" ? "rate-up" : "rate-down",
+                });
+                setRating(next);
+              } catch {
+                setError(gt`Feedback could not be saved.`);
+              }
+              setBusy(false);
+            }}
+          >
+            <Icon className="size-3" />
+          </Button>
+        );
+      })}
+      {error ? <span role="alert">{error}</span> : null}
+    </>
   );
 }
 

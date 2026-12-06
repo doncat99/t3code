@@ -33,6 +33,8 @@ import { shortcutLabelForCommand } from "../../keybindings";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { readWorkbenchHost } from "../../workbenchHost";
+import { BrainIcon, EyeIcon, PaperclipIcon, WrenchIcon } from "lucide-react";
 
 /** Holds the page still behind the open picker; its lifetime is the popup element's. */
 function lockBackgroundScroll(popup: HTMLElement | null) {
@@ -431,7 +433,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                 accentColor={activeEntry.accentColor}
                 acpRegistryAgentId={activeEntry.acpRegistryAgentId}
                 acpRegistryIconUrl={activeEntry.acpRegistryIconUrl}
-                showBadge={showInstanceBadge}
+                showBadge={readWorkbenchHost() === undefined && showInstanceBadge}
                 className="size-4"
                 iconClassName={cn("size-4", props.activeProviderIconClassName)}
                 indicatorBackground={props.instanceIndicatorBackground ?? "var(--contrast-input)"}
@@ -490,7 +492,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                 {picker}
                 <div
                   data-model-picker-effort
-                  className="flex min-h-0 w-48 flex-col sm:shrink-0 border-l border-border/70 bg-muted/40 max-sm:h-64 max-sm:w-full max-sm:border-t max-sm:border-l-0"
+                  className="flex min-h-0 w-64 flex-col overflow-y-auto sm:shrink-0 border-l border-border/70 bg-muted/40 max-sm:max-h-80 max-sm:w-full max-sm:border-t max-sm:border-l-0"
                   onKeyDown={(event) => {
                     if (event.key !== "ArrowLeft" || event.altKey || event.ctrlKey || event.metaKey)
                       return;
@@ -499,6 +501,91 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                     searchInputRef.current?.focus();
                   }}
                 >
+                  {selectedModel?.details ? (
+                    <div
+                      className="space-y-3 border-b border-border/70 p-3 text-xs"
+                      data-model-details
+                    >
+                      {selectedModel.details.description ? (
+                        <p className="text-muted-foreground">{selectedModel.details.description}</p>
+                      ) : null}
+                      {selectedModel.details.contextWindowTokens ? (
+                        <div className="flex justify-between gap-3">
+                          <span className="text-muted-foreground">
+                            <T>Context length</T>
+                          </span>
+                          <span className="font-mono">
+                            {Intl.NumberFormat(undefined, {
+                              notation: "compact",
+                              maximumFractionDigits: 2,
+                            }).format(selectedModel.details.contextWindowTokens)}{" "}
+                            <T>tokens</T>
+                          </span>
+                        </div>
+                      ) : null}
+                      {selectedModel.details.abilities?.length ? (
+                        <div className="flex items-start justify-between gap-3">
+                          <span className="text-muted-foreground">
+                            <T>Abilities</T>
+                          </span>
+                          <div className="flex flex-wrap justify-end gap-1">
+                            {selectedModel.details.abilities.map((ability) => {
+                              const Icon =
+                                ability === "vision"
+                                  ? EyeIcon
+                                  : ability === "files"
+                                    ? PaperclipIcon
+                                    : ability === "reasoning"
+                                      ? BrainIcon
+                                      : ["toolUse", "functionCall"].includes(ability)
+                                        ? WrenchIcon
+                                        : WrenchIcon;
+                              return (
+                                <SharedTooltipTrigger
+                                  key={ability}
+                                  render={
+                                    <span className="rounded border border-border/70 p-1">
+                                      <Icon className="size-3.5" aria-hidden="true" />
+                                      <span className="sr-only">{ability}</span>
+                                    </span>
+                                  }
+                                  label={ability}
+                                />
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ) : null}
+                      {selectedModel.details.reasoningLevels?.length ? (
+                        <div>
+                          <div className="mb-1 text-muted-foreground">
+                            <T>Reasoning intensity</T>
+                          </div>
+                          <div className="flex flex-wrap gap-1">
+                            {selectedModel.details.reasoningLevels.map((level) => (
+                              <span key={level} className="rounded bg-muted px-1.5 py-0.5">
+                                {level}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      ) : null}
+                      {selectedModel.details.verbosityLevels?.length ? (
+                        <div>
+                          <div className="mb-1 text-muted-foreground">
+                            <T>Verbosity</T>
+                          </div>
+                          <div className="flex flex-wrap gap-1">
+                            {selectedModel.details.verbosityLevels.map((level) => (
+                              <span key={level} className="rounded bg-muted px-1.5 py-0.5">
+                                {level}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
                   {props.effortColumn}
                 </div>
               </div>

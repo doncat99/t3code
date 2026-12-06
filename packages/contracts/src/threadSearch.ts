@@ -5,6 +5,7 @@ import {
   MessageId,
   ProjectId,
   ThreadId,
+  TurnItemId,
   TrimmedNonEmptyString,
   TrimmedString,
 } from "./baseSchemas.ts";
@@ -43,6 +44,7 @@ export const OrchestrationThreadSearchMatch = Schema.Struct({
   hits: Schema.optionalKey(Schema.Int),
   /** The message the snippet is from. Older servers omit it. */
   messageId: Schema.optionalKey(MessageId),
+  itemId: Schema.optionalKey(TurnItemId),
 });
 export type OrchestrationThreadSearchMatch = typeof OrchestrationThreadSearchMatch.Type;
 
@@ -50,6 +52,37 @@ export const OrchestrationSearchThreadsResult = Schema.Struct({
   matches: Schema.Array(OrchestrationThreadSearchMatch),
 });
 export type OrchestrationSearchThreadsResult = typeof OrchestrationSearchThreadsResult.Type;
+
+export const OrchestrationMessageMaterialCursor = Schema.Struct({
+  updatedAt: IsoDateTime,
+  id: TrimmedNonEmptyString.check(Schema.isMaxLength(2048)),
+});
+export const OrchestrationPageMessageMaterialsInput = Schema.Struct({
+  projectIds: Schema.Array(ProjectId).check(Schema.isMinLength(1), Schema.isMaxLength(64)),
+  limit: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 101 })),
+  after: Schema.optionalKey(OrchestrationMessageMaterialCursor),
+  materialId: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(2048))),
+  query: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(200))),
+});
+export type OrchestrationPageMessageMaterialsInput =
+  typeof OrchestrationPageMessageMaterialsInput.Type;
+export const OrchestrationMessageMaterial = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  projectId: ProjectId,
+  threadId: ThreadId,
+  messageId: MessageId,
+  itemId: TurnItemId,
+  role: OrchestrationThreadSearchSource,
+  title: Schema.String.check(Schema.isMaxLength(1024)),
+  excerpt: Schema.String.check(Schema.isMaxLength(1600)),
+  updatedAt: IsoDateTime,
+});
+export const OrchestrationPageMessageMaterialsResult = Schema.Struct({
+  materials: Schema.Array(OrchestrationMessageMaterial).check(Schema.isMaxLength(101)),
+  hasMore: Schema.Boolean,
+});
+export type OrchestrationPageMessageMaterialsResult =
+  typeof OrchestrationPageMessageMaterialsResult.Type;
 
 export class OrchestrationSearchThreadsError extends Schema.TaggedError<OrchestrationSearchThreadsError>()(
   "OrchestrationSearchThreadsError",

@@ -35,7 +35,7 @@ function setup() {
   } satisfies ComponentProps<typeof ComposerPrimaryActions>;
 }
 
-it.each(["resume", "draft", "question"] as const)(
+it.each(["resume", "question"] as const)(
   "keeps repeat Stop clicks from reaching the action that replaces it (%s)",
   async (mode) => {
     const props = setup();
@@ -82,10 +82,10 @@ it.each(["resume", "draft", "question"] as const)(
         isRunning: false,
         canInterrupt: false,
         canResume: true,
-        hasSendableContent: mode === "draft",
+        hasSendableContent: false,
       }),
     );
-    const action = { resume: "Resume thread", draft: "Submit message", question: "Submit" }[mode];
+    const action = { resume: "Resume thread", question: "Submit" }[mode];
     expect(screen.getByRole("button", { name: "Stop generation" }).query()).toBeNull();
     expect(target()).toBe(screen.getByRole("button", { name: action, exact: true }).element());
     await act(() => {
@@ -98,13 +98,40 @@ it.each(["resume", "draft", "question"] as const)(
     expect(submit).not.toHaveBeenCalled();
     await act(() => vi.advanceTimersByTime(1));
     await act(() => target()?.click());
-    expect(
-      { resume: props.onResume, draft: props.onSubmitMessage, question: submit }[mode],
-    ).toHaveBeenCalledTimes(1);
+    expect({ resume: props.onResume, question: submit }[mode]).toHaveBeenCalledTimes(1);
     await screen.rerender(view());
     expect(screen.getByRole("button", { name: "Stop generation" }).element()).toBeEnabled();
   },
 );
+
+it("submits a new draft immediately after Stop lands without resuming the old turn", async () => {
+  const props = setup();
+  await using screen = await render(<ComposerPrimaryActions {...props} />);
+  using _timers = fakeTimers();
+  await act(() =>
+    (
+      screen.getByRole("button", { name: "Stop generation" }).element() as HTMLButtonElement
+    ).click(),
+  );
+  await screen.rerender(
+    <ComposerPrimaryActions {...props} isRunning={false} canInterrupt={false} canResume />,
+  );
+  await screen.rerender(
+    <ComposerPrimaryActions
+      {...props}
+      isRunning={false}
+      canInterrupt={false}
+      canResume
+      hasSendableContent
+    />,
+  );
+  const send = screen.getByRole("button", { name: "Submit message", exact: true });
+  expect(send.element()).toBeEnabled();
+  await act(() => (send.element() as HTMLButtonElement).click());
+  expect(props.onSubmitMessage).toHaveBeenCalledTimes(1);
+  expect(props.onResume).not.toHaveBeenCalled();
+  expect(props.onInterrupt).toHaveBeenCalledTimes(1);
+});
 
 it("allows retry after ten seconds and protects a late stop", async () => {
   const props = setup();

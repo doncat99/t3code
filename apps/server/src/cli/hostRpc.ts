@@ -113,6 +113,8 @@ const HOST_RPC_METHODS = [
   "threadHandoff.cancel",
   "worktree.handoff",
   "orchestration.getThreadProjection",
+  "orchestration.searchThreads",
+  "orchestration.pageMessageMaterials",
   "orchestration.dispatchCommand",
 ] as const;
 

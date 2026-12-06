@@ -1,9 +1,10 @@
-import type { ProviderDriverKind } from "@t3tools/contracts";
+import type { ModelDetails, ProviderDriverKind } from "@t3tools/contracts";
 import { resolveModelShortName } from "@t3tools/client-runtime/provider-clients";
 
 export type ModelEsque = {
   slug: string;
   name: string;
+  details?: ModelDetails | undefined;
   shortName?: string | undefined;
   subProvider?: string | undefined;
   aliases?: ReadonlyArray<string> | undefined;

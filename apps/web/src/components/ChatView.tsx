@@ -2,6 +2,7 @@ import { useConversationHost } from "./chat/conversationHost";
 import { conversationHostThreadId } from "./chat/conversationHost.logic";
 import { m } from "../i18n/messages";
 import { useConversationLayout } from "../conversationLayout";
+import { readWorkbenchHost } from "../workbenchHost";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useGT, useMessages, plural, part as gtPart } from "gt-react";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
@@ -1891,6 +1892,7 @@ export default function ChatView(props: ChatViewProps) {
   const draftHeroDockRequested =
     activeThreadKey !== null && dockedDraftHeroThreadKey === activeThreadKey;
   const isDraftHeroState =
+    readWorkbenchHost() === undefined &&
     conversationLayout !== "compact" &&
     resolveDraftHeroState({
       isLocalDraftThread,
@@ -3401,9 +3403,20 @@ export default function ChatView(props: ChatViewProps) {
   };
   const onWorktreeSetupWorkLocallyStable = useStableCallback(onWorktreeSetupWorkLocally);
   const onComposerSendStable = useStableCallback(onSend);
-  const hostDraft = useStableCallback((text: string) => {
-    setComposerDraftPrompt(composerDraftTarget, text);
-    promptRef.current = text;
+  const hostDraft = useStableCallback(async (text: string | undefined, files?: File[]) => {
+    const composer = composerRef.current;
+    const targetKey = composer?.getAttachmentTargetKey();
+    if (!composer || !activeThreadRef) throw new Error("The conversation composer is not ready.");
+    if (text !== undefined) {
+      setComposerDraftPrompt(composerDraftTarget, text);
+      promptRef.current = text;
+    }
+    if (files?.length) {
+      const staged = await composer.attachFilesToThread(activeThreadRef, files, { focus: false });
+      if (!staged) throw new Error("The conversation attachments could not be staged.");
+    }
+    if (composerRef.current !== composer || composer.getAttachmentTargetKey() !== targetKey)
+      throw new Error("The conversation changed before the attachments could be staged.");
     composerRef.current?.focusAtEnd();
   });
   const hostSend = useStableCallback(async (text: string, files?: File[]) => {
@@ -3436,6 +3449,8 @@ export default function ChatView(props: ChatViewProps) {
       : undefined,
     working: isWorking,
     error: timelineThreadError ?? null,
+    messages: serverProjection?.messages ?? [],
+    runs: serverProjection?.runs ?? [],
   });
 
   const sendPreviewAnnotation = (
