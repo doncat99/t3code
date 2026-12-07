@@ -7,6 +7,8 @@ import { useState } from "react";
 import { expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
+import "~/index.css";
+
 import { act, render } from "../../../test/render";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
 import { configureWorkbenchHost } from "../../workbenchHost";
@@ -125,15 +127,19 @@ function HostedPicker({ showDetails = false }: { showDetails?: boolean }) {
   );
 }
 
-it("shows factual model metadata and exact reasoning and verbosity levels", async () => {
+it("shows model details as rows and keeps native configuration in its own disclosure", async () => {
   await using _screen = await render(<HostedPicker showDetails />);
   await page.getByRole("button", { name: "Choose hosted model" }).click();
   await expect.element(page.getByText("1.05M tokens")).toBeVisible();
   await expect.element(page.getByText("Factual model description")).toBeVisible();
-  await expect.element(page.getByText("Reasoning intensity")).toBeVisible();
-  await expect.element(page.getByText("Verbosity")).toBeVisible();
-  await expect.element(page.getByText("max", { exact: true })).toBeVisible();
-  await expect.element(page.getByText("high", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("Context Length", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("Abilities", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("Reasoning intensity")).not.toBeInTheDocument();
+  await expect.element(page.getByText("Native model controls")).not.toBeVisible();
+  await page.getByText("Model Config", { exact: true }).click();
+  await expect.element(page.getByText("Native model controls")).toBeVisible();
+  await page.getByText("Model Config", { exact: true }).click();
+  await expect.element(page.getByText("Native model controls")).not.toBeVisible();
   await expect.element(page.getByText("vision", { exact: true })).toBeInTheDocument();
 });
 
