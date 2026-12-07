@@ -252,7 +252,7 @@ const make = Effect.gen(function* () {
     return {
       dir: source,
       hostId: "cursor.com",
-      volumeId: cache.accountKey,
+      accountId: cache.accountKey,
       files: [
         {
           path: source,

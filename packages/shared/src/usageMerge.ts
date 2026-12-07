@@ -108,37 +108,27 @@ export interface MergedUsage {
   readonly contractMismatches: readonly UsageContractMismatch[];
 }
 
-// volumeId distinguishes machines sharing a hostname and home path.
-function fingerprintKey(fingerprint: UsageSourceFingerprint): string {
-  return [
-    fingerprint.hostId,
-    fingerprint.provider,
-    fingerprint.resolvedHomePath,
-    fingerprint.volumeId,
-  ].join(" ");
+function fingerprintKey(fingerprint: UsageSourceFingerprint): string | undefined {
+  if (fingerprint.sourceId === undefined) return undefined;
+  return [fingerprint.hostId, fingerprint.provider, fingerprint.sourceId].join(" ");
 }
 
-// Sources are one directory when either their legacy key or their physicalSourceId matches.
-// physicalSourceId joins a directory read natively by Windows and through a WSL mount (path
-// and dev:ino both differ); the legacy key still joins installs whose host scopes differ.
+// Logical source IDs join the same configured provider slot; paths are display metadata only.
 export function sourceIdentity(
-  fingerprints: Iterable<UsageSourceFingerprint>,
+  _fingerprints: Iterable<UsageSourceFingerprint>,
 ): (fingerprint: UsageSourceFingerprint) => string {
-  const parent = new Map<string, string>();
-  const find = (key: string): string => {
-    const next = parent.get(key);
-    if (next === undefined || next === key) return key;
-    const root = find(next);
-    parent.set(key, root);
-    return root;
+  const unmergeable = new Map<UsageSourceFingerprint, string>();
+  let nextUnmergeable = 0;
+  return (fingerprint) => {
+    const key = fingerprintKey(fingerprint);
+    if (key !== undefined) return key;
+    let isolated = unmergeable.get(fingerprint);
+    if (isolated === undefined) {
+      isolated = `\u0000unmergeable:${nextUnmergeable++}`;
+      unmergeable.set(fingerprint, isolated);
+    }
+    return isolated;
   };
-  for (const fingerprint of fingerprints) {
-    if (fingerprint.physicalSourceId === undefined) continue;
-    const legacy = find(fingerprintKey(fingerprint));
-    const physical = find(`\u0000${fingerprint.provider}\u0000${fingerprint.physicalSourceId}`);
-    if (legacy !== physical) parent.set(legacy, physical);
-  }
-  return (fingerprint) => find(fingerprintKey(fingerprint));
 }
 
 function bucketsForSource(summary: UsageSummary, source: UsageSource): readonly UsageBucket[] {
@@ -148,8 +138,14 @@ function bucketsForSource(summary: UsageSummary, source: UsageSource): readonly 
   return summary.buckets.filter(
     (bucket) =>
       bucket.provider === source.fingerprint.provider &&
-      (bucket.sourcePath === source.fingerprint.resolvedHomePath ||
-        (bucket.sourcePath === undefined && providerSources.length === 1)),
+      ((source.fingerprint.sourceId !== undefined &&
+        bucket.sourceId === source.fingerprint.sourceId) ||
+        (bucket.sourceId === undefined &&
+          (bucket.sourcePath === source.fingerprint.resolvedHomePath
+            ? providerSources.filter(
+                (entry) => entry.fingerprint.resolvedHomePath === bucket.sourcePath,
+              ).length === 1
+            : bucket.sourcePath === undefined && providerSources.length === 1))),
   );
 }
 
@@ -253,8 +249,7 @@ function ownedContribution(
   readonly buckets: readonly UsageBucket[];
   readonly sessionsByProvider: ReadonlyMap<UsageProviderKind, number>;
 } {
-  const ownedProviders = new Set<UsageProviderKind>();
-  const ownedSources = new Set<string>();
+  const ownedBuckets = new Set<UsageBucket>();
   const sessionsByProvider = new Map<UsageProviderKind, number>();
   for (const source of environment.summary.sources) {
     if (source.status === "missing") continue;
@@ -263,8 +258,7 @@ function ownedContribution(
     // mounts, and only the winning reading may count.
     if (ownerScanByFingerprint.get(key)?.source === source) {
       const provider = source.fingerprint.provider;
-      ownedProviders.add(provider);
-      ownedSources.add(`${provider}\u0000${source.fingerprint.resolvedHomePath}`);
+      for (const bucket of bucketsForSource(environment.summary, source)) ownedBuckets.add(bucket);
       // Count distinct sessions per directory; bucket sums overcount sessions spanning days/models.
       sessionsByProvider.set(
         provider,
@@ -277,9 +271,13 @@ function ownedContribution(
     buckets: environment.summary.buckets.filter(
       (bucket) =>
         supplementalBuckets.has(bucket) ||
-        (bucket.sourcePath === undefined
-          ? ownedProviders.has(bucket.provider)
-          : ownedSources.has(`${bucket.provider}\u0000${bucket.sourcePath}`)),
+        ownedBuckets.has(bucket) ||
+        (bucket.sourceId === undefined &&
+          !environment.summary.sources.some(
+            (source) =>
+              source.fingerprint.provider === bucket.provider &&
+              bucketsForSource(environment.summary, source).includes(bucket),
+          )),
     ),
     sessionsByProvider,
   };

@@ -42,36 +42,58 @@ function summary(
     provider: UsageProviderKind;
     hostId: string;
     homePath: string;
-    volumeId?: string;
+    sourceId?: string;
     physicalSourceId?: string;
     distinctSessions?: number;
   }[],
   contractVersion: number = USAGE_CONTRACT_VERSION,
 ): UsageSummary {
+  const normalizedSources = sources.map((source) => ({
+    fingerprint: {
+      hostId: source.hostId,
+      provider: source.provider,
+      ...(contractVersion >= USAGE_CONTRACT_VERSION
+        ? {
+            sourceId:
+              source.sourceId ?? `fixture:${source.hostId}:${source.provider}:${source.homePath}`,
+          }
+        : {}),
+      resolvedHomePath: source.homePath,
+      ...(source.physicalSourceId === undefined
+        ? {}
+        : { physicalSourceId: source.physicalSourceId }),
+    },
+    status: "ok" as const,
+    scannedFiles: 1,
+    skippedFiles: 0,
+    malformedRecords: 0,
+    distinctSessions: source.distinctSessions ?? 1,
+    message: null,
+  }));
   return {
     contractVersion,
     readAt: "2026-08-07T00:00:00.000Z",
     timeZone: "UTC",
     sinceDay: "2026-08-01" as UsageDay,
     untilDay: "2026-08-31" as UsageDay,
-    buckets,
-    sources: sources.map((source) => ({
-      fingerprint: {
-        hostId: source.hostId,
-        provider: source.provider,
-        resolvedHomePath: source.homePath,
-        volumeId: source.volumeId ?? `vol-${source.hostId}`,
-        ...(source.physicalSourceId === undefined
-          ? {}
-          : { physicalSourceId: source.physicalSourceId }),
-      },
-      status: "ok" as const,
-      scannedFiles: 1,
-      skippedFiles: 0,
-      malformedRecords: 0,
-      distinctSessions: source.distinctSessions ?? 1,
-      message: null,
-    })),
+    buckets: buckets.map((item) => {
+      if (contractVersion < USAGE_CONTRACT_VERSION) {
+        const { sourceId: _sourceId, ...legacyBucket } = item;
+        return legacyBucket;
+      }
+      const owner = normalizedSources.find(
+        ({ fingerprint }) =>
+          fingerprint.provider === item.provider &&
+          (item.sourcePath === fingerprint.resolvedHomePath ||
+            (item.sourcePath === undefined &&
+              normalizedSources.filter((entry) => entry.fingerprint.provider === item.provider)
+                .length === 1)),
+      );
+      return owner === undefined || item.sourceId !== undefined
+        ? item
+        : { ...item, sourceId: owner.fingerprint.sourceId };
+    }),
+    sources: normalizedSources,
     pricing: { status: "fresh", source: "litellm", fetchedAt: null, knownModels: 10 },
     scanDurationMs: 1,
   };
@@ -201,10 +223,7 @@ describe("mergeUsage", () => {
 
   it("keeps new cells from a later partial scan without recounting older cells", () => {
     const source = { provider: "claude" as const, hostId: "mac", homePath: "/home/theo/.claude" };
-    const complete = environment(
-      "old",
-      summary([bucket()], [source], USAGE_MERGE_COMPATIBLE_SINCE),
-    );
+    const complete = environment("old", summary([bucket()], [source]));
     const partialSummary = summary(
       [
         bucket({ sourcePath: source.homePath, costUsd: 4, records: 2 }),
@@ -310,8 +329,8 @@ describe("mergeUsage", () => {
     const shape = { provider: "claude" as const, hostId: "mac", homePath: "/Users/theo/.claude" };
     const merged = mergeUsage(
       [
-        environment("env-a", summary([bucket()], [{ ...shape, volumeId: "16777220:1234" }])),
-        environment("env-b", summary([bucket()], [{ ...shape, volumeId: "16777221:9999" }])),
+        environment("env-a", summary([bucket()], [{ ...shape, sourceId: "instance-a:projects" }])),
+        environment("env-b", summary([bucket()], [{ ...shape, sourceId: "instance-b:projects" }])),
       ],
       USAGE_CONTRACT_VERSION,
     );
@@ -320,47 +339,64 @@ describe("mergeUsage", () => {
     expect(merged.duplicateSources).toHaveLength(0);
   });
 
-  describe("one directory seen from both sides of a Windows and WSL boundary", () => {
-    // Fingerprints the reporter captured for one NTFS directory, read natively by
-    // Windows and through the drvfs mount by WSL. Path and dev:ino both differ.
-    const physicalSourceId = "physical-claude-projects";
-    const windows = {
+  it("merges the same logical provider slot across different paths", () => {
+    const slot = {
       provider: "claude" as const,
       hostId: "MainPC",
-      homePath: "C:\\Users\\user\\.claude\\projects",
-      volumeId: "1280555009:3659174697951285",
-      physicalSourceId,
-      distinctSessions: 142,
+      sourceId: "instance-claude:projects",
     };
-    const wsl = {
-      provider: "claude" as const,
-      hostId: "MainPC",
-      homePath: "/mnt/c/Users/user/.claude/projects",
-      volumeId: "112:3659174697951287",
-      physicalSourceId,
-      distinctSessions: 142,
-    };
-
-    it("counts it once, whichever scan is newer", () => {
-      const environments = [
+    const merged = mergeUsage(
+      [
         environment(
           "windows",
-          summary([bucket({ sourcePath: windows.homePath, records: 22433 })], [windows]),
+          summary(
+            [bucket({ records: 22433 })],
+            [{ ...slot, homePath: "C:\\Users\\user\\.claude\\projects" }],
+          ),
         ),
         environment("wsl", {
-          ...summary([bucket({ sourcePath: wsl.homePath, records: 22432 })], [wsl]),
-          readAt: "2026-08-07T00:05:00.000Z",
+          ...summary(
+            [bucket({ records: 22432 })],
+            [{ ...slot, homePath: "/mnt/c/Users/user/.claude/projects" }],
+          ),
+          readAt: "2026-08-07T01:00:00.000Z",
         }),
-      ];
+      ],
+      USAGE_CONTRACT_VERSION,
+    );
+    expect(merged.duplicateSources).toHaveLength(1);
+    expect(merged.records).toBe(22432);
+  });
 
-      for (const ordered of [environments, environments.toReversed()]) {
-        const merged = mergeUsage(ordered, USAGE_CONTRACT_VERSION);
-        expect(merged.sessions).toBe(142);
-        expect(merged.records).toBe(22432);
-        expect(merged.costUsd).toBe(10);
-        expect(merged.contributingEnvironments).toEqual(["wsl"]);
-        expect(merged.duplicateSources).toEqual([`windows: ${windows.homePath}`]);
-      }
-    });
+  it("retains legacy buckets when their source cannot be identified safely", () => {
+    const legacy = summary(
+      [bucket({ records: 7, sourcePath: undefined })],
+      [
+        { provider: "claude", hostId: "mac", homePath: "/a" },
+        { provider: "claude", hostId: "mac", homePath: "/b" },
+      ],
+      6,
+    );
+    const merged = mergeUsage([environment("legacy", legacy)], USAGE_CONTRACT_VERSION);
+
+    expect(merged.records).toBe(7);
+    expect(merged.costUsd).toBe(10);
+    expect(merged.sessions).toBe(2);
+  });
+
+  it("attributes legacy buckets by their unique source path", () => {
+    const legacy = summary(
+      [bucket({ records: 7, sourcePath: "/a" }), bucket({ records: 3, sourcePath: "/b" })],
+      [
+        { provider: "claude", hostId: "mac", homePath: "/a", distinctSessions: 1 },
+        { provider: "claude", hostId: "mac", homePath: "/b", distinctSessions: 2 },
+      ],
+      6,
+    );
+    const merged = mergeUsage([environment("legacy", legacy)], USAGE_CONTRACT_VERSION);
+
+    expect(merged.records).toBe(10);
+    expect(merged.costUsd).toBe(20);
+    expect(merged.sessions).toBe(3);
   });
 });

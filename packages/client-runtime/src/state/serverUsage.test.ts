@@ -65,7 +65,7 @@ const cursorSource = (refreshing: boolean): UsageSource => ({
     hostId: "cursor.com",
     provider: "cursor",
     resolvedHomePath: "cursor-account:abc",
-    volumeId: "abc",
+    sourceId: "instance:default",
   },
   status: "ok",
   scannedFiles: 1,

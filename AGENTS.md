@@ -155,3 +155,9 @@ Read the matching doc before changing code in that area; code review enforces th
 - No continuously repainting animations; they peg the GPU on high-refresh displays.
 - Security matters, but do not over-index on dev-mode or maintainer-only features. Read [SECURITY.md](SECURITY.md) before auditing or triaging reports.
 - If a rule here fights the task in front of you, say so loudly and get a human sign-off before breaking it.
+
+## Durable business identity and filesystem state
+
+Do not use filesystem device numbers, inodes, timestamps or absolute installation paths as persistent business identity, durable import/usage ownership, saved-result validity or read conditions, including encoded or hashed forms. Use existing provider/session/source IDs and content-aware admission at the canonical owner. A changed mount or path with unchanged content must preserve imported sessions, usage attribution and completed paid work; changed content must not pass as unchanged.
+
+Keep operation-local file-handle/race checks, lock ownership, disposable cache invalidation and filesystem capability checks. Git index stat fields are required by Git's standard format and must remain. Durable scan hints may only request revalidation, never decide business ownership or validity. Cover relocation plus real restart and content-tampering rejection at existing tests; separate mocks from runtime proof. Changes to a published persisted contract or package version need exact host approval before implementation; do not mutate live userdata. See [architecture](docs/internals/01_architecture.md#durable-identity-and-filesystem-relocation).

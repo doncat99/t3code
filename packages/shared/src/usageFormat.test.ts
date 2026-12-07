@@ -10,7 +10,7 @@ function malformedSource(count: number, overrides: Partial<UsageSource> = {}): U
       hostId: "demo-host",
       provider: "codex",
       resolvedHomePath: "/demo/codex",
-      volumeId: "demo-volume",
+      sourceId: "demo-instance:default",
     },
     status: "partial",
     scannedFiles: 1,

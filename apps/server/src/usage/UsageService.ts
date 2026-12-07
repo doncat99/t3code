@@ -18,6 +18,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -63,11 +64,8 @@ import {
 } from "./usagePricing.ts";
 import { piLaunchSessionDir } from "@t3tools/provider-pi/server/usage";
 import {
-  DESKTOP_HOST_SCOPE_ENV,
   hashCacheDiscriminator,
   listTranscriptFiles,
-  readDirectoryVolumeId,
-  readPhysicalSourceId,
   readTranscriptRecords,
 } from "./usageTranscriptReader.ts";
 import {
@@ -126,8 +124,7 @@ interface TranscriptSource {
   readonly provider: UsageProviderKind;
   readonly format: TranscriptUsageFormat<unknown>;
   readonly dir: string;
-  readonly volumeId: string;
-  readonly physicalSourceId?: string;
+  readonly sourceId: string;
   readonly fileName?: string;
 }
 
@@ -162,7 +159,7 @@ const encodePersistedSummaryCache = Schema.encodeEffect(
 const ScanCacheJson = Schema.fromJsonString(Schema.Unknown);
 const decodeScanCacheFile = Schema.decodeUnknownEffect(ScanCacheJson);
 const encodeUsageRecordKey = Schema.encodeSync(ScanCacheJson);
-const CachedSource = Schema.Struct({ dir: Schema.String, volumeId: Schema.String });
+const CachedSource = Schema.Struct({ dir: Schema.String });
 
 // The retired Grok driver always resolves as disabled, so its usage follows the saved flags instead.
 function grokInstanceEnabled(
@@ -313,24 +310,7 @@ export const make = Effect.gen(function* () {
   const httpClient = yield* HttpClient.HttpClient;
   const hostEnvironment = yield* HostProcess.Environment;
   const hostPlatform = yield* HostProcess.Platform;
-  const hostScope = hostEnvironment[DESKTOP_HOST_SCOPE_ENV]?.trim();
-  // A mount or a directory's on-disk name does not change under a running server.
-  // A miss is not cached: the directory may not exist yet.
-  const physicalSourceIds = new Map<string, Promise<string | undefined>>();
-  const physicalSourceId = (dir: string) =>
-    Effect.promise(() => {
-      const cached = physicalSourceIds.get(dir);
-      if (cached !== undefined) return cached;
-      const id = readPhysicalSourceId(dir, hostScope, hostPlatform);
-      physicalSourceIds.set(dir, id);
-      void id.then((resolved) => {
-        if (resolved === undefined && physicalSourceIds.get(dir) === id) {
-          physicalSourceIds.delete(dir);
-        }
-      });
-      return id;
-    });
-  const hostname = yield* HostProcess.Hostname;
+  const random = yield* SecureRandom.SecureRandom;
   const readerContext = yield* Effect.context<BuiltInUsageReadersEnv>();
 
   const fileCache: ScanCache = new Map();
@@ -475,35 +455,55 @@ export const make = Effect.gen(function* () {
     );
   const hostIdPath = path.join(config.baseDir, "usage-host-id");
   const explicitHostId = hostEnvironment["T3CODE_HOST_ID"]?.trim();
-  const hostId =
-    explicitHostId ||
-    (yield* fileSystem.readFileString(hostIdPath).pipe(
-      Effect.catchIf(
-        (error) => error.reason._tag === "NotFound",
-        () =>
-          Effect.scoped(
-            Effect.gen(function* () {
-              yield* fileSystem.makeDirectory(config.baseDir, { recursive: true });
-              const tempDirectory = yield* fileSystem.makeTempDirectoryScoped({
-                directory: config.baseDir,
-                prefix: "usage-host-id.",
-              });
-              const tempFile = path.join(tempDirectory, "identity");
-              yield* fileSystem.writeFileString(tempFile, `${hostname}\n`);
-              // Publish complete contents without replacing another initializer's identity.
-              yield* fileSystem.link(tempFile, hostIdPath).pipe(
-                Effect.catchIf(
-                  (error) => error.reason._tag === "AlreadyExists",
-                  () => Effect.void,
-                ),
-              );
-              return yield* fileSystem.readFileString(hostIdPath);
-            }),
+  const desktopHostScope = hostEnvironment["T3CODE_DESKTOP_HOST_SCOPE"]?.trim();
+  const configuredHostId = desktopHostScope || explicitHostId;
+  const hostIdentity = yield* (
+    configuredHostId
+      ? Effect.succeed(configuredHostId)
+      : fileSystem.readFileString(hostIdPath).pipe(
+          Effect.catchIf(
+            (error) => error.reason._tag === "NotFound",
+            () =>
+              Effect.scoped(
+                Effect.gen(function* () {
+                  yield* fileSystem.makeDirectory(config.baseDir, { recursive: true });
+                  const tempDirectory = yield* fileSystem.makeTempDirectoryScoped({
+                    directory: config.baseDir,
+                    prefix: "usage-host-id.",
+                  });
+                  const tempFile = path.join(tempDirectory, "identity");
+                  yield* fileSystem.writeFileString(tempFile, `${yield* random.uuidV4()}\n`);
+                  // Publish complete contents without replacing another initializer's identity.
+                  yield* fileSystem.link(tempFile, hostIdPath).pipe(
+                    Effect.catchIf(
+                      (error) => error.reason._tag === "AlreadyExists",
+                      () => Effect.void,
+                    ),
+                  );
+                  return yield* fileSystem.readFileString(hostIdPath);
+                }),
+              ),
           ),
-      ),
-      Effect.map((value) => value.trim() || hostname),
-      Effect.orElseSucceed(() => hostname),
-    ));
+          Effect.flatMap((value) =>
+            value.trim()
+              ? Effect.succeed(value.trim())
+              : Effect.fail(
+                  new UsageReadError({
+                    reason: "scanFailed",
+                    detail: "The persisted usage host identity is empty.",
+                  }),
+                ),
+          ),
+          Effect.mapError(
+            (cause) =>
+              new UsageReadError({
+                reason: "scanFailed",
+                detail: "The persisted usage host identity could not be initialized.",
+                cause,
+              }),
+          ),
+        )
+  ).pipe(Effect.result);
   let rates: RateTable = new Map();
   let ratesVersion = 0;
   let persistedRatesVersion = 0;
@@ -754,7 +754,14 @@ export const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const directories = yield* Effect.forEach(
           yield* usageInstances(driver, settings),
-          (instance) => reader.directories(instance, { awaitRefresh }),
+          (instance) =>
+            reader
+              .directories(instance, { awaitRefresh })
+              .pipe(
+                Effect.map((entries) =>
+                  entries.map((entry) => ({ ...entry, instanceId: instance.instanceId })),
+                ),
+              ),
         );
         return {
           provider: reader.provider,
@@ -765,13 +772,13 @@ export const make = Effect.gen(function* () {
     );
     // The retired ACP driver still has transcripts on disk. Honor existing usage grants.
     const grokDirectories = yield* Effect.forEach(
-      Object.values(settings.providerInstances).filter(
-        (instance) =>
+      Object.entries(settings.providerInstances).filter(
+        ([, instance]) =>
           instance.driver === "grok" &&
           instance.usageAccess === "allowed" &&
           grokInstanceEnabled(instance),
       ),
-      (instance) =>
+      ([instanceId, instance]) =>
         Effect.gen(function* () {
           const environment = yield* mergeProviderInstanceEnvironment(
             instance.environment?.filter(({ name }) => name.toUpperCase() === "GROK_HOME"),
@@ -784,17 +791,20 @@ export const make = Effect.gen(function* () {
               "sessions",
             ),
             fileName: "updates.jsonl",
+            sourceSlot: "grok-sessions",
+            instanceId: ProviderInstanceId.make(instanceId),
           };
         }),
     );
     sources.push({ provider: "grok", format: grokUsageFormat, directories: grokDirectories });
     for (const { provider, format, directories } of sources) {
-      for (const { dir: directory, fileName, refreshing } of directories) {
+      for (const { dir: directory, fileName, refreshing, instanceId, sourceSlot } of directories) {
+        const sourceId = `${instanceId}:${sourceSlot}`;
         if (refreshing) {
           const key = `${provider}\0${directory}`;
           if (seen.has(key)) continue;
           seen.add(key);
-          pending.push({ provider, dir: directory, volumeId: "", files: [], refreshing });
+          pending.push({ provider, dir: directory, sourceId, files: [], refreshing });
           continue;
         }
         const sourceKey = provider + "\0" + directory;
@@ -802,42 +812,18 @@ export const make = Effect.gen(function* () {
         const dir = yield* fileSystem
           .realPath(directory)
           .pipe(Effect.orElseSucceed(() => previous?.dir ?? directory));
-        const currentVolumeId = yield* Effect.promise(() => readDirectoryVolumeId(dir));
-        const needsHistoryCheck =
-          previous?.dir === dir &&
-          previous.volumeId !== "" &&
-          currentVolumeId !== "" &&
-          previous.volumeId !== currentVolumeId;
-        const hasRetainedHistory =
-          needsHistoryCheck &&
-          fileCache
-            .entries()
-            .some(
-              ([filePath, entry]) =>
-                entry.provider === provider &&
-                entry.mtimeMs >= retentionCutoffMs &&
-                (entry.records.length + entry.tailRecords.length > 0 ||
-                  entry.malformedRecords.length > 0) &&
-                isWithinDirectory(filePath, dir),
-            );
-        const volumeId =
-          previous?.dir === dir && (hasRetainedHistory || !currentVolumeId)
-            ? previous.volumeId || currentVolumeId
-            : currentVolumeId;
-        if (previous?.dir !== dir || previous.volumeId !== volumeId) {
-          sourceCache.set(sourceKey, { dir, volumeId });
+        if (previous?.dir !== dir) {
+          sourceCache.set(sourceKey, { dir });
           cacheDirty = true;
         }
         const key = `${provider}\0${dir}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        const sourceId = yield* physicalSourceId(dir);
         dirs.push({
           provider,
           format,
           dir,
-          volumeId,
-          ...(sourceId === undefined ? {} : { physicalSourceId: sourceId }),
+          sourceId,
           ...(fileName === undefined ? {} : { fileName }),
         });
       }
@@ -1354,8 +1340,8 @@ export const make = Effect.gen(function* () {
   interface ScannedDir {
     readonly provider: UsageProviderKind;
     readonly dir: string;
-    readonly volumeId: string;
-    readonly physicalSourceId?: string;
+    readonly sourceId?: string;
+    readonly instanceId?: string;
     readonly hostId?: string;
     readonly status?: UsageSource["status"];
     readonly message?: string;
@@ -1370,12 +1356,11 @@ export const make = Effect.gen(function* () {
     windowStartMs: number,
     fromMemory: boolean,
   ) {
-    const { provider, format, dir, volumeId, physicalSourceId, fileName } = source;
+    const { provider, format, dir, sourceId, fileName } = source;
     const identity = {
       provider,
       dir,
-      volumeId,
-      ...(physicalSourceId === undefined ? {} : { physicalSourceId }),
+      sourceId,
     };
     const exists = yield* fileSystem
       .exists(dir)
@@ -1494,23 +1479,17 @@ export const make = Effect.gen(function* () {
             }),
           ),
           Effect.flatMap((sources) =>
-            Effect.forEach(sources, ({ volumeId, ...source }) =>
-              Effect.map(
-                // A reader's own volumeId names a remote account, not a local directory.
-                volumeId === undefined
-                  ? Effect.all([
-                      Effect.promise(() => readDirectoryVolumeId(source.dir)),
-                      physicalSourceId(source.dir),
-                    ])
-                  : Effect.succeed<[string, string | undefined]>([volumeId, undefined]),
-                ([resolved, sourceId]): ScannedDir => ({
-                  ...source,
-                  files: source.files?.map((file) => ({ ...file, malformedRecords: [] })) ?? null,
-                  provider: reader.provider,
-                  volumeId: resolved,
-                  ...(sourceId === undefined ? {} : { physicalSourceId: sourceId }),
-                }),
-              ),
+            Effect.forEach(sources, ({ accountId, sourceId, ...source }) =>
+              Effect.succeed({
+                ...source,
+                files: source.files?.map((file) => ({ ...file, malformedRecords: [] })) ?? null,
+                provider: reader.provider,
+                ...(accountId === undefined
+                  ? sourceId === undefined
+                    ? {}
+                    : { sourceId }
+                  : { sourceId: `account:${accountId}` }),
+              } satisfies ScannedDir),
             ),
           ),
           Effect.provideContext(readerContext),
@@ -1644,6 +1623,9 @@ export const make = Effect.gen(function* () {
       });
     }
 
+    if (hostIdentity._tag === "Failure") return yield* hostIdentity.failure;
+    const hostId = hostIdentity.success;
+
     // On a restarted server before the large scan cache is parsed, answer a provisional daily
     // read straight from the persisted summary snapshot (validated against scan/rates cache stat)
     // and warm the raw caches in the background for the follow-up exact scan.
@@ -1664,14 +1646,15 @@ export const make = Effect.gen(function* () {
         ) {
           const countedSources = new Set<string>();
           for (const bucket of saved.buckets) {
-            countedSources.add(`${bucket.provider}\0${bucket.sourcePath ?? ""}`);
+            if (bucket.sourceId !== undefined) {
+              countedSources.add(`${bucket.provider}\0${bucket.sourceId}`);
+            }
           }
           let markedRefreshing = false;
           const markedSources = saved.sources.map((source) => {
-            const hasBuckets =
-              countedSources.has(
-                `${source.fingerprint.provider}\0${source.fingerprint.resolvedHomePath}`,
-              ) || countedSources.has(`${source.fingerprint.provider}\0`);
+            const hasBuckets = countedSources.has(
+              `${source.fingerprint.provider}\0${source.fingerprint.sourceId}`,
+            );
             if (hasBuckets) {
               markedRefreshing = true;
               return { ...source, refreshing: true as const };
@@ -2077,17 +2060,7 @@ export const make = Effect.gen(function* () {
 
     for (const [
       index,
-      {
-        provider,
-        dir,
-        volumeId,
-        physicalSourceId,
-        files,
-        status,
-        message,
-        refreshing,
-        hostId: sourceHostId,
-      },
+      { provider, dir, sourceId, files, status, message, refreshing, hostId: sourceHostId },
     ] of scannedDirs.entries()) {
       let scannedFiles = 0;
       let skippedFiles = 0;
@@ -2129,7 +2102,7 @@ export const make = Effect.gen(function* () {
           }
           scannedFiles += 1;
           for (const bucket of rollup.buckets) {
-            if (aggregator.addPreAggregated(bucket, dir)) {
+            if (aggregator.addPreAggregated(bucket, sourceId, dir)) {
               counted = true;
               for (const sessionId of bucket.sessionIds) sessionIds.add(sessionId);
             }
@@ -2175,7 +2148,7 @@ export const make = Effect.gen(function* () {
             eventOccurrences.set(key, occurrence);
             usageRecord = { ...record, dedupeKey: key + ":" + occurrence };
           }
-          if (aggregator.add(usageRecord, dir)) {
+          if (aggregator.add(usageRecord, sourceId, dir)) {
             counted = true;
             if (record.sessionId.length > 0) sessionIds.add(record.sessionId);
           }
@@ -2189,8 +2162,7 @@ export const make = Effect.gen(function* () {
           hostId: sourceHostId ?? hostId,
           provider,
           resolvedHomePath: dir,
-          volumeId,
-          ...(physicalSourceId === undefined ? {} : { physicalSourceId }),
+          ...(sourceId === undefined ? {} : { sourceId }),
         },
         status:
           files === null && scannedFiles === 0

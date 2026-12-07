@@ -240,12 +240,13 @@ const makeFileIdentityFixture = Effect.fn("AgentSessionScanner.test.makeFileIden
     // Adjacent NTFS IDs round to the same number; birthtimes can also collide.
     const birthtime = Option.some(DateTime.toDateUtc(DateTime.makeUnsafe(nowMs)));
     const ids = new Map<bigint, bigint>();
+    let relocated = false;
     const effectIdentity = (target: string, info: FileSystem.File.Info) => {
       if (target !== filePath) return info;
       const realInode = Option.getOrThrow(info.ino);
       const inode = ids.get(realInode) ?? (ids.size === 0 ? originalInode : replacementInode);
       ids.set(realInode, inode);
-      return { ...info, ino: Option.some(inode), birthtime };
+      return { ...info, ino: Option.some(relocated ? inode + 100n : inode), birthtime };
     };
     let opens = 0;
     const simulatedFileSystem = FileSystem.FileSystem.of({
@@ -271,6 +272,17 @@ const makeFileIdentityFixture = Effect.fn("AgentSessionScanner.test.makeFileIden
       scanner,
       workspace,
       opens: () => opens,
+      relocate: Effect.sync(() => {
+        relocated = true;
+      }),
+      tamper: Effect.gen(function* () {
+        const text = yield* fileSystem.readFileString(filePath);
+        yield* fileSystem.writeFileString(
+          filePath,
+          text.replace("Imported prompt", "Tampered prompt"),
+        );
+        yield* fileSystem.utimes(filePath, nowMs / 1000, nowMs / 1000);
+      }),
       replace: Effect.gen(function* () {
         yield* fileSystem.rename(filePath, savedPath);
         yield* fileSystem.rename(replacementPath, filePath);
@@ -1344,7 +1356,6 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
           null,
           { custom: "launcher" },
         ];
-        const fileSystem = yield* FileSystem.FileSystem;
         // Rollouts imported before subagents were excluded still have import records.
         const legacyImports: Array<AgentSessionImportSource> = [];
         for (const [index, source] of sources.entries()) {
@@ -1372,18 +1383,13 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
             mtimeMs: nowMs - index * 60_000,
           });
           if (index >= 100) continue;
-          const stats = yield* fileSystem.stat(filePath);
           legacyImports.push(
             decodeImportSource({
               provider: "codex",
               providerInstanceId: "codex",
               providerSessionId: `session-${index}`,
               filePath,
-              size: Number(stats.size),
-              mtimeMs: Option.getOrNull(Option.map(stats.mtime, (date) => date.getTime())),
-              device: Number(stats.dev),
-              inode: Option.getOrNull(Option.map(stats.ino, String)),
-              birthtimeMs: Option.getOrNull(Option.map(stats.birthtime, (date) => date.getTime())),
+              contentDigest: null,
             }),
           );
         }
@@ -1524,7 +1530,7 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
       }),
     );
 
-    it.effect("checks file identity and provider before skipping completed history", () =>
+    it.effect("reuses unchanged relocated history but rechecks content and provider changes", () =>
       Effect.gen(function* () {
         const fixture = yield* makeFileIdentityFixture(42n, 43n);
         const { scanner, workspace } = fixture;
@@ -1532,15 +1538,46 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
         const imported = initial[0];
         expect(imported?._tag).toBe("Importable");
         if (imported?._tag !== "Importable") return;
-        const legacy = decodeImportSource({ ...imported.source, inode: 42 });
+        const legacy = decodeImportSource({ ...imported.source, contentDigest: null });
         const opensBeforeCompleted = fixture.opens();
         const completed = yield* scanner.recentThreads(workspace, [legacy]).pipe(Stream.runCollect);
-        expect(completed[0]?._tag).toBe("AlreadyImported");
-        expect(fixture.opens()).toBe(opensBeforeCompleted);
+        expect(completed[0]?._tag).toBe("UnverifiedImportedTranscript");
+        expect(fixture.opens()).toBeGreaterThan(opensBeforeCompleted);
+        expect(completed[0]).toMatchObject({
+          source: { contentDigest: imported.source.contentDigest },
+        });
+        yield* fixture.relocate;
+        const relocated = yield* scanner
+          .recentThreads(workspace, [imported.source])
+          .pipe(Stream.runCollect);
+        expect(relocated[0]?._tag).toBe("AlreadyImported");
+        const moved = yield* scanner
+          .recentThreads(workspace, [{ ...imported.source, filePath: "/former/location.jsonl" }])
+          .pipe(Stream.runCollect);
+        expect(moved[0]).toMatchObject({
+          _tag: "AlreadyImported",
+          source: { filePath: imported.source.filePath },
+        });
+        const changed = yield* scanner
+          .recentThreads(workspace, [{ ...imported.source, contentDigest: "f".repeat(64) }])
+          .pipe(Stream.runCollect);
+        expect(changed[0]?._tag).toBe("ChangedImportedTranscript");
+        const wrongInstance = yield* scanner
+          .recentThreads(workspace, [
+            { ...imported.source, providerInstanceId: ProviderInstanceId.make("codex-other") },
+          ])
+          .pipe(Stream.runCollect);
+        expect(wrongInstance[0]?._tag).toBe("Importable");
         const wrongProvider = yield* scanner
           .recentThreads(workspace, [{ ...imported.source, provider: "claudeAgent" }])
           .pipe(Stream.runCollect);
         expect(wrongProvider[0]?._tag).toBe("Importable");
+
+        yield* fixture.tamper;
+        const tampered = yield* scanner
+          .recentThreads(workspace, [imported.source])
+          .pipe(Stream.runCollect);
+        expect(tampered[0]?._tag).toBe("ChangedImportedTranscript");
 
         yield* fixture.replace;
         const replaced = yield* scanner
@@ -1549,9 +1586,101 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
         expect(replaced[0]).toMatchObject({
           _tag: "Importable",
           thread: { providerSessionId: "replaced-session" },
-          source: { size: imported.source.size, mtimeMs: imported.source.mtimeMs },
         });
       }),
+    );
+
+    it.effect(
+      "binds imported Codex history to its inherited prefix but not an unused parent suffix",
+      () =>
+        Effect.gen(function* () {
+          const path = yield* Path.Path;
+          const fileSystem = yield* FileSystem.FileSystem;
+          const nowMs = Date.parse("2026-08-24T12:00:00.000Z");
+          yield* TestClock.setTime(nowMs);
+          const claudeHomePath = yield* makeTempDir("t3-prefix-claude-");
+          const codexHomePath = yield* makeTempDir("t3-prefix-codex-");
+          const workspace = yield* makeTempDir("t3-prefix-workspace-");
+          const parentId = "00000000-0000-4000-8000-000000000001";
+          const childId = "00000000-0000-4000-8000-000000000002";
+          const directory = path.join(codexHomePath, "sessions", "2026", "08", "24");
+          const parentPath = path.join(directory, `rollout-${parentId}.jsonl`);
+          const childPath = path.join(directory, `rollout-${childId}.jsonl`);
+          const prefix =
+            [
+              { type: "session_meta", payload: { id: parentId, cwd: workspace } },
+              { type: "event_msg", payload: { type: "user_message", message: "Original request" } },
+            ]
+              .map((record) => encodeTranscriptRecord(record))
+              .join("\n") + "\n";
+          yield* writeTranscript({
+            filePath: parentPath,
+            contents: prefix,
+            mtimeMs: nowMs - 1_000,
+          });
+          yield* writeTranscript({
+            filePath: childPath,
+            contents: [
+              {
+                type: "session_meta",
+                payload: {
+                  id: childId,
+                  cwd: workspace,
+                  history_base: { thread_id: parentId, end_byte_offset: Buffer.byteLength(prefix) },
+                },
+              },
+              { type: "event_msg", payload: { type: "agent_message", message: "Child response" } },
+            ]
+              .map((record) => encodeTranscriptRecord(record))
+              .join("\n"),
+            mtimeMs: nowMs,
+          });
+          const scanner = yield* AgentSessionScanner.AgentSessionScanner.pipe(
+            Effect.provide(layerScannerTest({ claudeHomePath, codexHomePath })),
+          );
+          const initial = yield* scanner.recentThreads(workspace).pipe(Stream.runCollect);
+          const imported = initial.find(
+            (entry) => entry._tag === "Importable" && entry.source.providerSessionId === childId,
+          );
+          expect(imported?._tag).toBe("Importable");
+          if (imported?._tag !== "Importable") return;
+          expect(imported.thread.messages.map((message) => message.text)).toContain(
+            "Original request",
+          );
+          yield* fileSystem.writeFileString(
+            parentPath,
+            prefix +
+              encodeTranscriptRecord({
+                type: "event_msg",
+                payload: { type: "user_message", message: "Uninherited suffix" },
+              }) +
+              "\n",
+          );
+          yield* fileSystem.utimes(parentPath, nowMs / 1000, nowMs / 1000);
+          const suffixOnly = yield* scanner
+            .recentThreads(workspace, [imported.source])
+            .pipe(Stream.runCollect);
+          expect(
+            suffixOnly.find(
+              (entry) => entry._tag !== "Skipped" && entry.source.providerSessionId === childId,
+            )?._tag,
+          ).toBe("AlreadyImported");
+          yield* fileSystem.writeFileString(
+            parentPath,
+            prefix.replace("Original request", "Tampered request"),
+          );
+          yield* fileSystem.utimes(parentPath, (nowMs - 1_000) / 1000, (nowMs - 1_000) / 1000);
+          const changed = yield* scanner
+            .recentThreads(workspace, [imported.source])
+            .pipe(Stream.runCollect);
+          const changedChild = changed.find(
+            (entry) => entry._tag !== "Skipped" && entry.source.providerSessionId === childId,
+          );
+          expect(changedChild?._tag).toBe("ChangedImportedTranscript");
+          if (changedChild?._tag === "ChangedImportedTranscript") {
+            expect(changedChild.continuation).toBeUndefined();
+          }
+        }),
     );
 
     it.effect("imports long Claude tool history with metadata from discarded records", () =>

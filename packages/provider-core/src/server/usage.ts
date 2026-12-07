@@ -89,7 +89,9 @@ export interface ProviderUsageInstance<Config> {
 
 export interface ProviderUsageScan {
   readonly dir: string;
-  readonly volumeId?: string;
+  /** Stable logical provider instance/account slot. */
+  readonly sourceId?: string;
+  readonly accountId?: string;
   readonly hostId?: string;
   readonly status?: UsageSource["status"];
   readonly message?: string;
@@ -136,6 +138,8 @@ export type ProviderUsageReader<Config, R> =
       ) => Effect.Effect<
         ReadonlyArray<{
           readonly dir: string;
+          /** Stable semantic slot within this provider instance (for example Pi launch vs terminal). */
+          readonly sourceSlot: string;
           readonly fileName?: string;
           readonly refreshing?: true;
         }>,

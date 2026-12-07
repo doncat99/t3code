@@ -1161,6 +1161,9 @@ describe("UsageService", () => {
       yield* Effect.promise(() =>
         NodeFSP.mkdir(NodePath.join(museHome, "sessions"), { recursive: true }),
       );
+      const resolvedMuseSessions = yield* Effect.promise(() =>
+        NodeFSP.realpath(NodePath.join(museHome, "sessions")),
+      );
       using _create = vi
         .spyOn(MuseSdk, "createMuseSdkHostEffect")
         .mockImplementation(() =>
@@ -1204,9 +1207,7 @@ describe("UsageService", () => {
       );
       assert.strictEqual(totalOutputTokens(pending), 5);
       assert.deepStrictEqual(museSources(pending), [["muse", "ok", true]]);
-      assert.deepStrictEqual(museSources(refreshed), [
-        [NodePath.join(museHome, "sessions"), "ok", undefined],
-      ]);
+      assert.deepStrictEqual(museSources(refreshed), [[resolvedMuseSessions, "ok", undefined]]);
     }),
   );
 
@@ -2079,18 +2080,19 @@ describe("UsageService", () => {
             else assert.notMatch(source?.message ?? "", /malformed|inconsistent/);
           };
           const open = vi.spyOn(NodeFSP, "open");
+          const resolvedTranscript = yield* Effect.promise(() => NodeFSP.realpath(transcript));
           open.mockClear();
           yield* Effect.addFinalizer(() => Effect.sync(() => open.mockRestore()));
           const first = yield* UsageService.make;
           const cold = yield* first.readSummary(WINDOW);
-          assert.isTrue(open.mock.calls.some(([path]) => path === transcript));
+          assert.isTrue(open.mock.calls.some(([path]) => path === resolvedTranscript));
           verify(cold, 20, 20, 1);
           yield* first.awaitPersisted;
           const restarted = yield* UsageService.make;
           open.mockClear();
           verify(yield* first.readSummary(WINDOW), 20, 20, 1);
           verify(yield* restarted.readSummary(WINDOW), 20, 20, 1);
-          assert.isFalse(open.mock.calls.some(([path]) => path === transcript));
+          assert.isFalse(open.mock.calls.some(([path]) => path === resolvedTranscript));
           open.mockRestore();
 
           const append = "\n" + counted(10, 2, 140, 30) + "\n";
@@ -2323,6 +2325,109 @@ describe("UsageService", () => {
           ),
         );
       }),
+  );
+
+  it.effect("retains an authorized usage source when its empty directory is replaced", () =>
+    Effect.gen(function* () {
+      const { settings, home } = yield* setup;
+      yield* Effect.gen(function* () {
+        const service = yield* UsageService.make;
+        const first = yield* service.readSummary(WINDOW);
+        const original = first.sources.find((source) => source.fingerprint.provider === "claude");
+        assert.isDefined(original);
+        yield* service.awaitPersisted;
+        yield* Effect.promise(async () => {
+          const directory = NodePath.join(home, "claude", "projects");
+          await NodeFSP.rename(directory, `${directory}.saved`);
+          await NodeFSP.mkdir(directory);
+        });
+        const restarted = yield* UsageService.make;
+        const restored = yield* restarted.readSummary(WINDOW);
+        const source = restored.sources.find((entry) => entry.fingerprint.provider === "claude");
+        assert.deepStrictEqual(source?.fingerprint, original?.fingerprint);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(layerService({ prefix: "usage-source-relocation-test", home, settings })),
+      );
+    }),
+  );
+
+  it.effect("keeps distinct installation identities across identical hostnames and restarts", () =>
+    Effect.gen(function* () {
+      const { settings, home } = yield* setup;
+      const hostIds: string[] = [];
+      for (const prefix of ["usage-installation-a", "usage-installation-b"]) {
+        yield* Effect.gen(function* () {
+          const service = yield* UsageService.make;
+          const first = yield* service.readSummary(WINDOW);
+          const hostId = first.sources[0]?.fingerprint.hostId;
+          assert.isDefined(hostId);
+          assert.notStrictEqual(hostId, "same-hostname");
+          yield* service.awaitPersisted;
+          const restarted = yield* UsageService.make.pipe(
+            Effect.provideService(HostProcess.Hostname, "renamed-host"),
+          );
+          const restored = yield* restarted.readSummary(WINDOW);
+          assert.strictEqual(restored.sources[0]?.fingerprint.hostId, hostId);
+          if (hostId !== undefined) hostIds.push(hostId);
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(layerService({ prefix, home, settings, hostname: "same-hostname" })),
+        );
+      }
+      assert.notStrictEqual(hostIds[0], hostIds[1]);
+    }),
+  );
+
+  it.effect("preserves a saved usage host identity and rejects an empty identity", () =>
+    Effect.gen(function* () {
+      const { settings, home } = yield* setup;
+      yield* Effect.gen(function* () {
+        const config = yield* ServerConfig.ServerConfig;
+        const hostIdPath = NodePath.join(config.baseDir, "usage-host-id");
+        yield* Effect.promise(async () => {
+          await NodeFSP.mkdir(config.baseDir, { recursive: true });
+          await NodeFSP.writeFile(hostIdPath, "existing-host-identity\n");
+        });
+        const service = yield* UsageService.make;
+        const summary = yield* service.readSummary(WINDOW);
+        assert.strictEqual(summary.sources[0]?.fingerprint.hostId, "existing-host-identity");
+        yield* service.awaitPersisted;
+        yield* Effect.promise(() => NodeFSP.writeFile(hostIdPath, "  \n"));
+        const unavailable = yield* UsageService.make;
+        const result = yield* unavailable.readSummary(WINDOW).pipe(Effect.result);
+        assert.strictEqual(result._tag, "Failure");
+        if (result._tag === "Failure") {
+          assert.strictEqual(result.failure._tag, "UsageReadError");
+        }
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(layerService({ prefix: "usage-host-persistence-test", home, settings })),
+      );
+    }),
+  );
+
+  it.effect("uses the shared desktop host scope for native and WSL usage identity", () =>
+    Effect.gen(function* () {
+      const { settings, home } = yield* setup;
+      const desktopHostScope = "desktop-install-scope";
+      const service = yield* UsageService.make.pipe(
+        Effect.provide(
+          layerService({
+            prefix: "usage-desktop-scope-test",
+            home,
+            settings,
+            hostname: "windows-host",
+            environment: { T3CODE_DESKTOP_HOST_SCOPE: desktopHostScope },
+          }),
+        ),
+      );
+      const summary = yield* service.readSummary(WINDOW);
+      const source = summary.sources.find((entry) => entry.fingerprint.provider === "claude");
+
+      assert.strictEqual(source?.fingerprint.hostId, desktopHostScope);
+      assert.isDefined(source?.fingerprint.sourceId);
+    }),
   );
 
   it.effect("preserves saved tokens, costs and sessions after transcript cleanup and restart", () =>

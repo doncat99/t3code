@@ -10,13 +10,7 @@ export const AgentSessionImportSource = Schema.Struct({
   providerInstanceId: ProviderInstanceId,
   providerSessionId: TrimmedNonEmptyString,
   filePath: TrimmedNonEmptyString,
-  size: NonNegativeInt,
-  mtimeMs: Schema.NullOr(Schema.Number),
-  device: Schema.Number,
-  // A decimal string keeps file IDs above 2^53 (common on NTFS) exact. Older
-  // records stored a number.
-  inode: Schema.NullOr(Schema.Union([Schema.String, Schema.Number])),
-  birthtimeMs: Schema.NullOr(Schema.Number),
+  contentDigest: Schema.NullOr(Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/))),
 });
 export type AgentSessionImportSource = typeof AgentSessionImportSource.Type;
 

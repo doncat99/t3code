@@ -1,4 +1,6 @@
 import * as NodeOS from "node:os";
+// @effect-diagnostics nodeBuiltinImport:off - Effect has no incremental digest or digest copy.
+import * as NodeCrypto from "node:crypto";
 import * as NodeSqlite from "node:sqlite";
 import * as NodeZlib from "node:zlib";
 
@@ -53,6 +55,13 @@ import {
 } from "./AgentSessionJson.ts";
 
 const TRANSCRIPT_PREFIX_BYTES = 32 * 1024;
+
+function transcriptContentDigest(
+  leaf: string,
+  prefixes: ReadonlyArray<{ readonly bytes: number; readonly digest: string }>,
+) {
+  return NodeCrypto.createHash("sha256").update(JSON.stringify({ leaf, prefixes })).digest("hex");
+}
 
 class TranscriptParseError extends Schema.TaggedError<TranscriptParseError>()(
   "TranscriptParseError",
@@ -231,15 +240,28 @@ export interface AgentSessionThread {
   readonly omittedMessageCount: number;
 }
 
+type AgentSessionContinuation = {
+  readonly previousMessages: ReadonlyArray<AgentSessionThreadMessage>;
+  readonly appendedMessages: ReadonlyArray<AgentSessionThreadMessage>;
+};
+
 export type AgentSessionRecentThread =
   | {
-      readonly _tag: "Importable";
+      readonly _tag: "Importable" | "ChangedImportedTranscript";
       readonly thread: AgentSessionThread;
       readonly source: AgentSessionImportSource;
+      /** Operation-local content proof; never persisted as a filesystem credential. */
+      readonly continuation?: AgentSessionContinuation;
       /** The root's linked worktree the session ran in, or null when it ran in the root. */
       readonly worktree: { readonly path: string; readonly branch: string | null } | null;
     }
   | { readonly _tag: "AlreadyImported"; readonly source: AgentSessionImportSource }
+  | {
+      readonly _tag: "UnverifiedImportedTranscript";
+      readonly thread: AgentSessionThread;
+      readonly source: AgentSessionImportSource;
+      readonly worktree: { readonly path: string; readonly branch: string | null } | null;
+    }
   | { readonly _tag: "Duplicate"; readonly source: AgentSessionImportSource }
   | { readonly _tag: "Skipped" };
 
@@ -578,6 +600,7 @@ function parseAgentSessionRecords(
   records: ReadonlyArray<DecodedTranscriptRecord>,
   claudeFields: ClaudeFields,
   droppedMessageCount: number,
+  retainAllMessages = false,
 ): AgentSessionThread | "empty" | null {
   const fallbackTimestamp = DateTime.formatIso(DateTime.makeUnsafe(input.lastActiveAtMs));
   // Claude filenames are session IDs. Codex rollout filenames include extra
@@ -673,7 +696,7 @@ function parseAgentSessionRecords(
     hasAssistantMessage ||= message.role === "assistant";
     conversationMessageCount += 1;
     messages.push(message);
-    if (messages.length > MAX_IMPORTED_MESSAGES) messages.shift();
+    if (!retainAllMessages && messages.length > MAX_IMPORTED_MESSAGES) messages.shift();
   };
 
   const hasMatchingCodexEventInTurn = (text: string) => {
@@ -943,10 +966,7 @@ function transcriptIdentity(filePath: string, stats: FileSystem.File.Info) {
   };
 }
 
-type TranscriptIdentity = Pick<
-  AgentSessionImportSource,
-  "filePath" | "size" | "mtimeMs" | "device" | "inode" | "birthtimeMs"
->;
+type TranscriptIdentity = ReturnType<typeof transcriptIdentity>;
 
 const fileIdKey = (inode: TranscriptIdentity["inode"]) => (inode === null ? null : String(inode));
 
@@ -977,8 +997,8 @@ export const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const serverConfig = yield* ServerConfig.ServerConfig;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
-  const projectStore = yield* ProjectStore.ProjectStoreV2;
   const runtimes = yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository;
+  const projectStore = yield* ProjectStore.ProjectStoreV2;
   const configuredT3Dirs = {
     baseDir: path.resolve(serverConfig.baseDir),
     worktreesDir: path.resolve(serverConfig.worktreesDir),
@@ -1407,6 +1427,11 @@ export const make = Effect.gen(function* () {
     source: AgentSessionSource,
     decompressionBudget: { bytesRemaining: number },
     prefix?: { readonly endByteOffset: number; readonly historyBytes: number },
+    continuation?: {
+      readonly digest: string;
+      readonly prefixes: ReadonlyArray<{ readonly bytes: number; readonly digest: string }>;
+      readonly historyBytes: number;
+    },
   ) {
     const compressed = isCompressedTranscript(filePath);
     const readToEnd = compressed && prefix === undefined;
@@ -1431,9 +1456,12 @@ export const make = Effect.gen(function* () {
             const claudeHistory = createClaudeHistoryWindow();
             let cwd = Option.none<string>();
             let claudeFields = emptyClaudeFields;
-            let historyBytes = prefix?.historyBytes ?? 0;
+            let historyBytes = prefix?.historyBytes ?? continuation?.historyBytes ?? 0;
             let recordBytes = 0;
             let bytesRead = 0;
+            const digest = NodeCrypto.createHash("sha256");
+            let admittedPrefix: ReadonlyArray<DecodedTranscriptRecord> | undefined;
+            let admittedPrefixFields: ClaudeFields | undefined;
             const reserve = (bytes: number) => {
               recordBytes += bytes;
               if (historyBytes + recordBytes > MAX_IMPORT_HISTORY_BYTES) {
@@ -1464,7 +1492,7 @@ export const make = Effect.gen(function* () {
                   claudeFields = foldClaudeFields(claudeFields, decoded.value);
                 }
                 if (shouldRetainDecodedRecord(source, decoded.value)) {
-                  if (source === "claudeAgent") {
+                  if (source === "claudeAgent" && continuation === undefined) {
                     historyBytes += recordBytes - claudeHistory.push(decoded.value, recordBytes);
                   } else if (
                     source === "pi" &&
@@ -1505,10 +1533,29 @@ export const make = Effect.gen(function* () {
                   while (start < next.value.byteLength) {
                     const newline = next.value.indexOf(10, start);
                     const end = newline === -1 ? next.value.byteLength : newline;
+                    digest.update(next.value.subarray(start, end));
+                    const beforeNewlineDigest =
+                      newline !== -1 && continuation !== undefined
+                        ? digest.copy().digest("hex")
+                        : undefined;
+                    if (newline !== -1) digest.update(next.value.subarray(end, end + 1));
                     recordStarted = true;
                     reader.write(decoder.decode(next.value.subarray(start, end), { stream: true }));
                     if (newline === -1) break;
                     if (!finishRecord()) return false;
+                    if (
+                      continuation !== undefined &&
+                      admittedPrefix === undefined &&
+                      [beforeNewlineDigest, digest.copy().digest("hex")].some(
+                        (leaf) =>
+                          leaf !== undefined &&
+                          transcriptContentDigest(leaf, continuation.prefixes) ===
+                            continuation.digest,
+                      )
+                    ) {
+                      admittedPrefix = records.slice();
+                      admittedPrefixFields = claudeFields;
+                    }
                     start = newline + 1;
                   }
                   return true;
@@ -1531,13 +1578,28 @@ export const make = Effect.gen(function* () {
               }))
             )
               return null;
+            if (
+              continuation !== undefined &&
+              admittedPrefix === undefined &&
+              transcriptContentDigest(digest.copy().digest("hex"), continuation.prefixes) ===
+                continuation.digest
+            ) {
+              admittedPrefix = records.slice();
+              admittedPrefixFields = claudeFields;
+            }
             return sameTranscriptIdentity(expected, transcriptIdentity(filePath, yield* file.stat))
               ? {
-                  records: source === "claudeAgent" ? claudeHistory.records() : records,
+                  records:
+                    source === "claudeAgent" && continuation === undefined
+                      ? claudeHistory.records()
+                      : records,
                   droppedMessageCount: claudeHistory.droppedMessageCount(),
                   cwd,
                   claudeFields,
                   historyBytes,
+                  contentDigest: digest.digest("hex"),
+                  admittedPrefix,
+                  admittedPrefixFields,
                 }
               : null;
           }),
@@ -1868,18 +1930,13 @@ export const make = Effect.gen(function* () {
     >();
 
     for (const transcript of transcripts) {
-      // Unchanged imported transcripts keep their import cwd, so they never spend the read budget.
-      // Codex is excluded: its first record carries the cwd and the subagent marker, and
-      // rollouts imported before subagents were skipped must still be excluded by it.
+      // This locator hint only selects candidates; import admission rechecks cwd and all content.
       const rolloutCwd =
         (source === "codex"
           ? undefined
-          : importedByFile.get(`${transcript.providerInstanceId}\0${transcript.filePath}`)
-        )?.find(
-          (imported) =>
-            imported.source.provider === source &&
-            sameTranscriptIdentity(imported.source, transcript.identity),
-        )?.cwd ?? (yield* readCwd(source, transcript, budget));
+          : importedByFile.get(
+              `${source}\0${transcript.providerInstanceId}\0${transcript.filePath}`,
+            )?.[0]?.cwd) ?? (yield* readCwd(source, transcript, budget));
       if (rolloutCwd === null || rolloutCwd === false) continue;
       const cwd = yield* projectCwd(rolloutCwd, transcript.projectRoots);
       const key = `${transcript.providerInstanceId}\0${cwd}`;
@@ -1928,8 +1985,9 @@ export const make = Effect.gen(function* () {
         const cwd = payload.value.cwd;
         return (payload.value.importedTranscripts ?? []).map((source) => ({ cwd, source }));
       }),
-      ({ source }) => `${source.providerInstanceId}\0${source.filePath}`,
+      ({ source }) => `${source.provider}\0${source.providerInstanceId}\0${source.filePath}`,
     );
+
     const raw: Array<RawCandidate> = [];
     let truncated = false;
     let metadataTruncated = false;
@@ -2282,16 +2340,28 @@ export const make = Effect.gen(function* () {
       }
     }
 
+    const completedLocators = new Set(
+      completedSources.map(
+        (source) => `${source.provider}\0${source.providerInstanceId}\0${source.filePath}`,
+      ),
+    );
     eligibleTranscripts.sort((left, right) => {
+      const known = (item: typeof left) =>
+        Number(
+          completedLocators.has(
+            `${item.candidate.source}\0${item.candidate.providerInstanceId}\0${item.transcript.filePath}`,
+          ),
+        );
+      if (known(left) !== known(right)) return known(left) - known(right);
       if (left.transcript.mtimeMs !== right.transcript.mtimeMs) {
         return right.transcript.mtimeMs - left.transcript.mtimeMs;
       }
       return left.transcript.filePath.localeCompare(right.transcript.filePath);
     });
 
-    const completedByFile = Map.groupBy(
+    const completedBySession = Map.groupBy(
       completedSources,
-      (source) => `${source.providerInstanceId}\0${source.filePath}`,
+      (source) => `${source.provider}\0${source.providerInstanceId}\0${source.providerSessionId}`,
     );
     const importedSessions = new Set<string>();
     const codexThreadNamesByHome = new Map<string, ReadonlyMap<string, string>>();
@@ -2325,6 +2395,7 @@ export const make = Effect.gen(function* () {
       historyBytes: number,
     ) {
       const prefixes: Array<ReadonlyArray<DecodedTranscriptRecord>> = [];
+      const digests: Array<{ readonly bytes: number; readonly digest: string }> = [];
       const visited = new Set<string>();
       for (let base = codexHistoryBase(records); base !== undefined;) {
         const filePath = visited.has(base.thread_id)
@@ -2352,17 +2423,15 @@ export const make = Effect.gen(function* () {
         historyBytes = inherited.historyBytes;
         // The rollout's own session_meta names the thread; inherited ones may name a fork parent.
         prefixes.unshift(inherited.records.filter((record) => record.type !== "session_meta"));
+        digests.unshift({ bytes: base.end_byte_offset, digest: inherited.contentDigest });
         base = codexHistoryBase(inherited.records);
       }
-      return prefixes.flat();
+      return { records: prefixes.flat(), digests, historyBytes };
     });
     return Stream.fromIteratorSucceed(eligibleTranscripts.values(), 1).pipe(
       Stream.mapEffect(({ candidate, transcript }) =>
         Effect.gen(function* () {
-          const completed = completedByFile.get(
-            `${candidate.providerInstanceId}\0${transcript.filePath}`,
-          );
-          if (completed === undefined && (transcriptsRemaining === 0 || bytesRemaining === 0)) {
+          if (transcriptsRemaining === 0 || bytesRemaining === 0) {
             return Option.some<AgentSessionRecentThread>({ _tag: "Skipped" });
           }
           const stats = yield* statOption(transcript.filePath);
@@ -2370,19 +2439,6 @@ export const make = Effect.gen(function* () {
             return Option.some<AgentSessionRecentThread>({ _tag: "Skipped" });
           }
           const identity = transcriptIdentity(transcript.filePath, stats.value);
-          const completedSource = completed?.find(
-            (source) =>
-              source.provider === candidate.source && sameTranscriptIdentity(source, identity),
-          );
-          if (completedSource !== undefined) {
-            const sessionKey = `${completedSource.providerInstanceId}\0${completedSource.providerSessionId}`;
-            if (importedSessions.has(sessionKey)) return Option.none<AgentSessionRecentThread>();
-            importedSessions.add(sessionKey);
-            return Option.some<AgentSessionRecentThread>({
-              _tag: "AlreadyImported",
-              source: completedSource,
-            });
-          }
           if (
             transcriptsRemaining === 0 ||
             identity.size > MAX_IMPORTED_TRANSCRIPT_BYTES ||
@@ -2437,7 +2493,7 @@ export const make = Effect.gen(function* () {
             },
             inheritedRecords === null
               ? snapshot.records
-              : [...inheritedRecords, ...snapshot.records],
+              : [...inheritedRecords.records, ...snapshot.records],
             snapshot.claudeFields,
             snapshot.droppedMessageCount,
           );
@@ -2453,7 +2509,6 @@ export const make = Effect.gen(function* () {
           }
           // Unusable transcripts still cost bytes, but charging a slot would block older
           // sessions on every retry because those files are never recorded as imported.
-          transcriptsRemaining -= 1;
           let savedTitle: string | undefined;
           if (candidate.source === "codex") {
             const names =
@@ -2464,12 +2519,111 @@ export const make = Effect.gen(function* () {
           }
 
           const source: AgentSessionImportSource = {
-            ...identity,
+            filePath: transcript.filePath,
+            contentDigest: transcriptContentDigest(
+              snapshot.contentDigest,
+              inheritedRecords?.digests ?? [],
+            ),
             provider: parsedThread.source,
             providerInstanceId: parsedThread.providerInstanceId,
             providerSessionId: parsedThread.providerSessionId,
           };
-          const sessionKey = `${parsedThread.providerInstanceId}\0${parsedThread.providerSessionId}`;
+          const sessionKey = `${source.provider}\0${source.providerInstanceId}\0${source.providerSessionId}`;
+          const completed = completedBySession.get(sessionKey);
+          if (completed !== undefined) {
+            if (
+              completed.some(
+                (previous) =>
+                  previous.contentDigest !== null &&
+                  previous.contentDigest !== source.contentDigest,
+              )
+            ) {
+              let continuation: AgentSessionContinuation | undefined;
+              const previous = completed.find((item) => item.contentDigest !== null);
+              // A window overlap cannot prove append: changed earlier bytes may be outside it.
+              // Re-read under the same per-import byte/memory bounds and prove the old SHA-256
+              // at a JSONL boundary before permitting any continuation.
+              if (previous?.contentDigest != null && identity.size <= bytesRemaining) {
+                bytesRemaining -= identity.size;
+                const proof = yield* readTranscript(
+                  transcript.filePath,
+                  identity,
+                  candidate.source,
+                  decompressionBudget,
+                  undefined,
+                  {
+                    digest: previous.contentDigest,
+                    prefixes: inheritedRecords?.digests ?? [],
+                    historyBytes:
+                      (inheritedRecords?.historyBytes ?? snapshot.historyBytes) -
+                      snapshot.historyBytes,
+                  },
+                );
+                if (
+                  proof?.admittedPrefix !== undefined &&
+                  proof.contentDigest === snapshot.contentDigest
+                ) {
+                  const metadata = {
+                    source: candidate.source,
+                    providerInstanceId: candidate.providerInstanceId,
+                    fallbackSessionId: parsedThread.providerSessionId,
+                    lastActiveAtMs: transcript.mtimeMs,
+                  };
+                  const inherited = inheritedRecords?.records ?? [];
+                  const oldThread = parseAgentSessionRecords(
+                    metadata,
+                    [...inherited, ...proof.admittedPrefix],
+                    proof.admittedPrefixFields ?? emptyClaudeFields,
+                    0,
+                    true,
+                  );
+                  const newThread = parseAgentSessionRecords(
+                    metadata,
+                    [...inherited, ...proof.records],
+                    proof.claudeFields,
+                    0,
+                    true,
+                  );
+                  if (
+                    oldThread !== null &&
+                    oldThread !== "empty" &&
+                    newThread !== null &&
+                    newThread !== "empty" &&
+                    newThread.messages.length > oldThread.messages.length &&
+                    oldThread.messages.every(
+                      (message, index) =>
+                        message.role === newThread.messages[index]?.role &&
+                        message.text === newThread.messages[index]?.text,
+                    )
+                  ) {
+                    continuation = {
+                      previousMessages: oldThread.messages,
+                      appendedMessages: newThread.messages.slice(oldThread.messages.length),
+                    };
+                  }
+                }
+              }
+              return Option.some<AgentSessionRecentThread>({
+                _tag: "ChangedImportedTranscript",
+                source,
+                thread: parsedThread,
+                worktree,
+                ...(continuation === undefined ? {} : { continuation }),
+              });
+            }
+            if (completed.every((previous) => previous.contentDigest === null)) {
+              return Option.some<AgentSessionRecentThread>({
+                _tag: "UnverifiedImportedTranscript",
+                source,
+                thread: parsedThread,
+                worktree,
+              });
+            }
+            if (importedSessions.has(sessionKey)) return Option.none<AgentSessionRecentThread>();
+            importedSessions.add(sessionKey);
+            return Option.some<AgentSessionRecentThread>({ _tag: "AlreadyImported", source });
+          }
+          transcriptsRemaining -= 1;
           if (importedSessions.has(sessionKey)) {
             return Option.some<AgentSessionRecentThread>({ _tag: "Duplicate", source });
           }

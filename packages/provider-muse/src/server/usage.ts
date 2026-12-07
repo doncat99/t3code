@@ -141,9 +141,16 @@ export const museUsageReader: ProviderUsageReader<
       environment: providerProbeEnvironment(makeMuseEnvironment(processEnvironment)),
       awaitRefresh,
     });
-    if (Option.isNone(museHome)) return [{ dir: binaryPath, refreshing: true }];
+    if (Option.isNone(museHome))
+      return [{ dir: binaryPath, sourceSlot: "muse-sessions", refreshing: true }];
     return museHome.value
-      ? [{ dir: path.join(museHome.value, "sessions"), fileName: "session.jsonl" }]
+      ? [
+          {
+            dir: path.join(museHome.value, "sessions"),
+            fileName: "session.jsonl",
+            sourceSlot: "muse-sessions",
+          },
+        ]
       : [];
   }),
 };

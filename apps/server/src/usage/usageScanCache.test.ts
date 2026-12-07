@@ -333,7 +333,7 @@ describe("scan cache round trip", () => {
       ["/b.jsonl", 200, [record({ sessionId: "session-b" })]],
     ]);
     cache.set("/b.jsonl", { ...cache.get("/b.jsonl")!, malformedRecords: [1, 2] });
-    const sources = { "claude\u0000/projects": { dir: "/projects", volumeId: "1:2" } };
+    const sources = { "claude\u0000/projects": { dir: "/projects" } };
     expect(decodeScanCache(parse(write(cache, { sources })), TEST_FORMAT_MAP)).toEqual(cache);
 
     cache.set("/b.jsonl", {

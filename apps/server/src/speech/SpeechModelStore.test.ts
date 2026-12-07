@@ -1,3 +1,6 @@
+// @effect-diagnostics nodeBuiltinImport:off - isolated tests restore file timestamps to reproduce stale admission.
+import * as NodeFSP from "node:fs/promises";
+
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
@@ -8,6 +11,7 @@ import * as Hex from "effect/encoding/Hex";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http";
@@ -92,44 +96,43 @@ const dependencies = ServerConfig.layerTest("/tmp", { prefix: "speech-model-stor
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 
-it.effect("resumes an interrupted transfer, replaces a corrupt same-size file, and marks it", () =>
-  Effect.gen(function* () {
-    const h = yield* harness;
-    h.bodies.current = (request) =>
-      request.headers["range"]
-        ? Stream.succeed(bytes.subarray(SPLIT))
-        : Stream.concat(
-            Stream.succeed(bytes.subarray(0, SPLIT)),
-            Stream.fail(h.transportFailure(request)),
-          );
-    expect(yield* h.store.isReady(h.model)).toBe(true);
-    expect(yield* h.store.installedPath(h.model)).toBeUndefined();
-    expect(yield* h.store.isReady(h.model)).toBe(false);
+it.effect(
+  "resumes an interrupted transfer and reuses digest-verified bytes without a disk marker",
+  () =>
+    Effect.gen(function* () {
+      const h = yield* harness;
+      h.bodies.current = (request) =>
+        request.headers["range"]
+          ? Stream.succeed(bytes.subarray(SPLIT))
+          : Stream.concat(
+              Stream.succeed(bytes.subarray(0, SPLIT)),
+              Stream.fail(h.transportFailure(request)),
+            );
+      expect(yield* h.store.isReady(h.model)).toBe(true);
+      expect(yield* h.store.installedPath(h.model)).toBeUndefined();
+      expect(yield* h.store.isReady(h.model)).toBe(false);
 
-    const progress: number[] = [];
-    const installed = yield* h.store.download(h.model, {
-      onProgress: (downloaded) => progress.push(downloaded),
-    });
-    expect(installed).toBe(h.stale);
-    expect(h.requests.map((request) => request.headers["range"])).toEqual([
-      undefined,
-      `bytes=${SPLIT}-`,
-    ]);
-    const pinnedUrl = `https://huggingface.co/${h.model.id}/resolve/${h.model.revision}/${h.model.filename}`;
-    expect(h.requests.map((request) => request.url)).toEqual([pinnedUrl, pinnedUrl]);
-    expect(progress.at(0)).toBe(0);
-    expect(progress.at(-1)).toBe(bytes.length);
-    expect([...(yield* h.fs.readFile(installed))]).toEqual([...bytes]);
-    expect((yield* h.fs.readDirectory(h.directory)).sort()).toEqual([
-      "model.gguf",
-      "model.gguf.verified",
-    ]);
-    expect(yield* h.store.isReady(h.model)).toBe(true);
-    expect(yield* h.store.installedPath(h.model)).toBe(installed);
-    const requestsBeforeReuse = h.requests.length;
-    expect(yield* h.store.download(h.model)).toBe(installed);
-    expect(h.requests).toHaveLength(requestsBeforeReuse);
-  }).pipe(Effect.provide(dependencies)),
+      const progress: number[] = [];
+      const installed = yield* h.store.download(h.model, {
+        onProgress: (downloaded) => progress.push(downloaded),
+      });
+      expect(installed).toBe(h.stale);
+      expect(h.requests.map((request) => request.headers["range"])).toEqual([
+        undefined,
+        `bytes=${SPLIT}-`,
+      ]);
+      const pinnedUrl = `https://huggingface.co/${h.model.id}/resolve/${h.model.revision}/${h.model.filename}`;
+      expect(h.requests.map((request) => request.url)).toEqual([pinnedUrl, pinnedUrl]);
+      expect(progress.at(0)).toBe(0);
+      expect(progress.at(-1)).toBe(bytes.length);
+      expect([...(yield* h.fs.readFile(installed))]).toEqual([...bytes]);
+      expect(yield* h.fs.readDirectory(h.directory)).toEqual(["model.gguf"]);
+      expect(yield* h.store.isReady(h.model)).toBe(true);
+      expect(yield* h.store.installedPath(h.model)).toBe(installed);
+      const requestsBeforeReuse = h.requests.length;
+      expect(yield* h.store.download(h.model)).toBe(installed);
+      expect(h.requests).toHaveLength(requestsBeforeReuse);
+    }).pipe(Effect.provide(dependencies)),
 );
 
 it.effect("rejects a same-size download whose SHA-256 differs from the catalog", () =>
@@ -141,6 +144,45 @@ it.effect("rejects a same-size download whose SHA-256 differs from the catalog",
     expect(yield* h.fs.readDirectory(h.directory)).toEqual(["model.gguf"]);
     expect(yield* h.store.installedPath(h.model)).toBeUndefined();
   }).pipe(Effect.provide(dependencies)),
+);
+
+it.effect(
+  "rechecks relocated models in a new store and rejects same-size same-mtime tampering",
+  () =>
+    Effect.gen(function* () {
+      const h = yield* harness;
+      yield* h.fs.writeFile(h.stale, bytes);
+      yield* Effect.promise(() => NodeFSP.utimes(h.stale, 1_000, 1_000));
+      expect(yield* h.store.installedPath(h.model)).toBe(h.stale);
+
+      yield* h.fs.rename(h.stale, `${h.stale}.saved`);
+      yield* h.fs.writeFile(h.stale, bytes);
+      yield* Effect.promise(() => NodeFSP.utimes(h.stale, 1_000, 1_000));
+      const relocated = yield* h.openStore;
+      expect(yield* relocated.installedPath(h.model)).toBe(h.stale);
+      expect(h.requests).toHaveLength(0);
+
+      // A marker left by an earlier release must never authorize a new process's read.
+      const info = yield* h.fs.stat(h.stale);
+      yield* h.fs.writeFileString(
+        `${h.stale}.verified`,
+        [
+          h.model.sha256,
+          info.size,
+          Option.getOrUndefined(info.mtime)?.getTime(),
+          info.dev,
+          Option.getOrUndefined(info.ino),
+        ].join(":"),
+      );
+
+      yield* h.fs.writeFile(h.stale, new Uint8Array(bytes.length));
+      yield* Effect.promise(() => NodeFSP.utimes(h.stale, 1_000, 1_000));
+      expect(yield* relocated.installedPath(h.model)).toBeUndefined();
+      const restarted = yield* h.openStore;
+      expect(yield* restarted.installedPath(h.model)).toBeUndefined();
+      expect(yield* restarted.isReady(h.model)).toBe(false);
+      expect(h.requests).toHaveLength(0);
+    }).pipe(Effect.provide(dependencies)),
 );
 
 it.effect(

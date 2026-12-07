@@ -6,6 +6,7 @@ import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  ProviderThreadId,
   MessageId,
   RunId,
   ThreadId,
@@ -23,6 +24,8 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
@@ -45,6 +48,8 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as AgentSessionImporter from "./AgentSessionImporter.ts";
 import * as AgentSessionScanner from "./AgentSessionScanner.ts";
 import * as ProjectService from "./ProjectService.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as ServerConfig from "../config.ts";
 
 const projectId = ProjectId.make("agent-session-import-project");
 const timestamp = "2026-09-01T10:00:00.000Z";
@@ -74,11 +79,7 @@ function candidate(
       providerInstanceId,
       providerSessionId,
       filePath: `/tmp/${providerInstanceId}/${providerSessionId}.jsonl`,
-      size: 100,
-      mtimeMs: 2,
-      device: 3,
-      inode: 4,
-      birthtimeMs: 1,
+      contentDigest: "a".repeat(64),
     },
     thread: {
       source: provider,
@@ -446,9 +447,7 @@ it.effect("counts only new threads when re-importing cached and recovered transc
     const initial = yield* makeImporter([cached, recovered]);
     expect(yield* initial.run).toEqual({ importedCount: 2, skippedCount: 0 });
     const before = yield* events.read({ threadId: importId(recovered) }).pipe(Stream.runCollect);
-    // The file changed on disk but still holds the imported messages.
-    recovered.source.size += 100;
-    recovered.source.mtimeMs += 1;
+    // Another locator for the same admitted session replaces the old locator, not its history.
     const duplicate = { ...recovered.source, filePath: "/tmp/duplicate.jsonl" };
     const fresh = candidate(CODEX_MODEL_SELECTION, "fresh");
     const repeated = yield* makeImporter([
@@ -471,9 +470,323 @@ it.effect("counts only new threads when re-importing cached and recovered transc
     expect(
       Option.getOrThrow(yield* runtimes.getByThreadId({ threadId: importId(recovered) })),
     ).toMatchObject({
-      runtimePayload: { importedTranscripts: [recovered.source, duplicate] },
+      runtimePayload: { importedTranscripts: [duplicate] },
     });
   }).pipe(Effect.scoped, Effect.provide(persistence)),
+);
+
+it.effect(
+  "refreshes an admitted Pi locator without reimporting history or replacing other runtime fields",
+  () =>
+    Effect.gen(function* () {
+      const runtimes = yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository;
+      const events = yield* EventStore.EventStoreV2;
+      const imported = candidate(CODEX_MODEL_SELECTION, "pi-session", "pi");
+      const initial = yield* makeImporter([imported]);
+      expect(yield* initial.run).toEqual({ importedCount: 1, skippedCount: 0 });
+      const threadId = importId(imported);
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const originalProviderThread = (yield* projections.getThreadRecords(threadId, [
+        "providerThreads",
+      ])).providerThreads[0]!;
+      const unrelatedProviderThread = {
+        ...originalProviderThread,
+        id: ProviderThreadId.make("pi-unrelated-native-session"),
+        nativeThreadRef: {
+          driver: ProviderDriverKind.make("pi"),
+          nativeId: "/other/live-session.jsonl",
+          strength: "strong" as const,
+        },
+      };
+      const sink = yield* EventSink.EventSinkV2;
+      yield* sink.write({
+        events: [
+          {
+            id: EventId.make("pi-unrelated-reference"),
+            type: "provider-thread.updated",
+            threadId,
+            driver: ProviderDriverKind.make("pi"),
+            providerInstanceId: imported.source.providerInstanceId,
+            occurredAt: now,
+            payload: unrelatedProviderThread,
+          },
+        ],
+      });
+      const historyBefore = yield* events.read({ threadId }).pipe(Stream.runCollect);
+      const row = Option.getOrThrow(yield* runtimes.getByThreadId({ threadId }));
+      yield* runtimes.upsert({
+        ...row,
+        resumeCursor: { threadId: imported.source.filePath, extra: "retain" },
+        runtimePayload: { custom: "retain", cwd: "/project" },
+      });
+      const source = { ...imported.source, filePath: "/relocated/session.jsonl" };
+      const repeated = yield* makeImporter([{ _tag: "AlreadyImported", source }]);
+      expect(yield* repeated.run).toEqual({ importedCount: 0, skippedCount: 0 });
+      const relocatedHistory = yield* events.read({ threadId }).pipe(Stream.runCollect);
+      expect(
+        relocatedHistory.filter((entry) => entry.event.type !== "provider-thread.updated"),
+      ).toEqual(historyBefore.filter((entry) => entry.event.type !== "provider-thread.updated"));
+      const relocatedProviders = (yield* projections.getThreadRecords(threadId, [
+        "providerThreads",
+      ])).providerThreads;
+      expect(
+        relocatedProviders.find((provider) => provider.id === originalProviderThread.id)
+          ?.nativeThreadRef?.nativeId,
+      ).toBe(source.filePath);
+      expect(
+        relocatedProviders.find((provider) => provider.id === unrelatedProviderThread.id),
+      ).toEqual(unrelatedProviderThread);
+      expect(Option.getOrThrow(yield* runtimes.getByThreadId({ threadId }))).toMatchObject({
+        resumeCursor: { threadId: source.filePath, extra: "retain" },
+        runtimePayload: { custom: "retain", importedTranscripts: [source] },
+      });
+      const changed = yield* makeImporter([
+        {
+          ...imported,
+          _tag: "ChangedImportedTranscript",
+          source: { ...source, contentDigest: "f".repeat(64) },
+        },
+      ]);
+      expect(yield* changed.run).toEqual({ importedCount: 0, skippedCount: 1 });
+      expect(yield* events.read({ threadId }).pipe(Stream.runCollect)).toEqual(relocatedHistory);
+      const relocatedRuntime = Option.getOrThrow(yield* runtimes.getByThreadId({ threadId }));
+      yield* runtimes.upsert({
+        ...relocatedRuntime,
+        resumeCursor: { threadId: "/other/live-session.jsonl", extra: "retain" },
+      });
+      yield* runtimes.recordImportedTranscript({
+        threadId,
+        source: { ...source, filePath: "/relocated-again/session.jsonl" },
+      });
+      expect(Option.getOrThrow(yield* runtimes.getByThreadId({ threadId })).resumeCursor).toEqual({
+        threadId: "/other/live-session.jsonl",
+        extra: "retain",
+      });
+    }).pipe(Effect.scoped, Effect.provide(persistence)),
+);
+
+it.effect(
+  "admits relocation and append but preserves history after a rewrite through the real scanner",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      yield* TestClock.setTime(Date.parse(timestamp) + 60_000);
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-import-identity-" });
+      const workspaceRoot = `${root}/workspace`;
+      yield* fs.makeDirectory(workspaceRoot, { recursive: true });
+      yield* fs.makeDirectory(`${root}/codex/sessions/2026/09/01`, { recursive: true });
+      let sessionId = "019a5f00-0000-7000-8000-000000000001";
+      let file = `${root}/codex/sessions/2026/09/01/rollout-2026-09-01T10-00-00-${sessionId}.jsonl`;
+      let includeTimestamps = true;
+      const records = (messages: string[]) =>
+        [
+          {
+            ...(includeTimestamps ? { timestamp } : {}),
+            type: "session_meta",
+            payload: { id: sessionId, cwd: workspaceRoot },
+          },
+          ...messages.map((message) => ({
+            ...(includeTimestamps ? { timestamp } : {}),
+            type: "event_msg",
+            payload: { type: "user_message", message },
+          })),
+        ]
+          .map((record) => JSON.stringify(record))
+          .join("\n") + "\n";
+      const write = Effect.fn(function* (
+        messages: string[],
+        trailingNewline = true,
+        mtimeOffset = 0,
+      ) {
+        const contents = records(messages);
+        yield* fs.writeFileString(file, trailingNewline ? contents : contents.trimEnd());
+        const seconds = Date.parse(timestamp) / 1000 + mtimeOffset;
+        yield* fs.utimes(file, seconds, seconds);
+      });
+      const settings = ServerSettings.layerTest({
+        providerInstances: {
+          [ProviderInstanceId.make("codex")]: {
+            driver: ProviderDriverKind.make("codex"),
+            config: { homePath: `${root}/codex` },
+          },
+          [ProviderInstanceId.make("claudeAgent")]: {
+            driver: ProviderDriverKind.make("claudeAgent"),
+            enabled: false,
+            config: { homePath: `${root}/claude` },
+          },
+          [ProviderInstanceId.make("pi")]: {
+            driver: ProviderDriverKind.make("pi"),
+            enabled: false,
+            config: {},
+          },
+        },
+      });
+      const runtime = yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository;
+      const scannerContext = yield* Layer.build(
+        AgentSessionScanner.layer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              settings,
+              ServerConfig.layerTest(root, `${root}/config`),
+              Layer.succeed(ProviderSessionRuntime.ProviderSessionRuntimeRepository, runtime),
+              Layer.mock(ProjectStore.ProjectStoreV2)({ listShells: () => Effect.succeed([]) }),
+            ),
+          ),
+        ),
+      );
+      const scanner = Context.get(scannerContext, AgentSessionScanner.AgentSessionScanner);
+      const importer = yield* makeImporter([], Effect.void, undefined, undefined, settings, {
+        workspaceRoot,
+        scanner,
+      });
+      yield* write(["Initial"]);
+      expect(yield* importer.run).toEqual({ importedCount: 1, skippedCount: 0 });
+      const threadId = ThreadId.make(`import:codex:${sessionId}`);
+      const events = yield* EventStore.EventStoreV2;
+      const initial = yield* events.read({ threadId }).pipe(Stream.runCollect);
+      const importedRuntime = Option.getOrThrow(yield* runtime.getByThreadId({ threadId }));
+      const importedSource = Option.getOrThrow(
+        AgentSessionScanner.decodeImportedTranscriptPayload(importedRuntime.runtimePayload),
+      ).importedTranscripts![0]!;
+      yield* runtime.recordImportedTranscript({
+        threadId,
+        source: { ...importedSource, contentDigest: null },
+      });
+      yield* write(["Changed before the first post-migration scan"]);
+      expect(yield* importer.run).toEqual({ importedCount: 0, skippedCount: 1 });
+      expect(yield* events.read({ threadId }).pipe(Stream.runCollect)).toEqual(initial);
+      const unverifiedRuntime = Option.getOrThrow(yield* runtime.getByThreadId({ threadId }));
+      expect(
+        Option.getOrThrow(
+          AgentSessionScanner.decodeImportedTranscriptPayload(unverifiedRuntime.runtimePayload),
+        ).importedTranscripts![0]?.contentDigest,
+      ).toBeNull();
+      yield* write(["Initial"]);
+      expect(yield* importer.run).toEqual({ importedCount: 0, skippedCount: 0 });
+      const verifiedRuntime = Option.getOrThrow(yield* runtime.getByThreadId({ threadId }));
+      expect(
+        Option.getOrThrow(
+          AgentSessionScanner.decodeImportedTranscriptPayload(verifiedRuntime.runtimePayload),
+        ).importedTranscripts![0]?.contentDigest,
+      ).toBe(importedSource.contentDigest);
+      yield* fs.rename(file, `${file}.old`);
+      yield* write(["Initial"]);
+      expect(yield* importer.run).toEqual({ importedCount: 0, skippedCount: 0 });
+      expect(yield* events.read({ threadId }).pipe(Stream.runCollect)).toEqual(initial);
+      yield* write(["Initial", "Continued"]);
+      expect(yield* importer.run).toEqual({ importedCount: 0, skippedCount: 0 });
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      expect(
+        (yield* projections.getThreadRecords(threadId, ["messages"])).messages.map(
+          (message) => message.text,
+        ),
+      ).toEqual(["Initial", "Continued"]);
+      const continued = yield* events.read({ threadId }).pipe(Stream.runCollect);
+      yield* write(["Changed", "Continued"]);
+      expect(yield* importer.run).toEqual({ importedCount: 0, skippedCount: 1 });
+      expect(yield* events.read({ threadId }).pipe(Stream.runCollect)).toEqual(continued);
+      // Cross the visible 200-message window, then append more than one whole window.
+      const longHistory = [
+        "Initial",
+        "Continued",
+        ...Array.from({ length: 248 }, (_, index) => `History ${index}`),
+      ];
+      yield* write(longHistory);
+      expect(yield* importer.run).toEqual({ importedCount: 0, skippedCount: 0 });
+      expect(
+        (yield* projections.getThreadRecords(threadId, ["messages"])).messages.map(
+          (message) => message.text,
+        ),
+      ).toEqual(longHistory);
+      const appended = [
+        ...longHistory,
+        ...Array.from({ length: 225 }, (_, index) => `Appended ${index}`),
+      ];
+      yield* write(appended);
+      expect(yield* importer.run).toEqual({ importedCount: 0, skippedCount: 0 });
+      expect(
+        (yield* projections.getThreadRecords(threadId, ["messages"])).messages.map(
+          (message) => message.text,
+        ),
+      ).toEqual(appended);
+      const beforeRewrite = yield* events.read({ threadId }).pipe(Stream.runCollect);
+      const rewritten = appended.slice();
+      rewritten[5] = "Old message rewritten outside the 200-message window";
+      yield* write([...rewritten, "Looks like another append"]);
+      expect(yield* importer.run).toEqual({ importedCount: 0, skippedCount: 1 });
+      expect(yield* events.read({ threadId }).pipe(Stream.runCollect)).toEqual(beforeRewrite);
+      // An initial import already omitted older messages. Preserve its exact selection,
+      // then append all new messages even when their count exceeds the UI window.
+      yield* fs.remove(file);
+      sessionId = "019a5f00-0000-7000-8000-000000000002";
+      file = `${root}/codex/sessions/2026/09/01/rollout-2026-09-01T10-00-00-${sessionId}.jsonl`;
+      includeTimestamps = false;
+      yield* write(longHistory, false);
+      yield* scanner.scan;
+      expect(yield* importer.run).toEqual({ importedCount: 1, skippedCount: 0 });
+      const longThreadId = ThreadId.make(`import:codex:${sessionId}`);
+      const initialWindow = (yield* projections.getThreadRecords(longThreadId, ["messages"]))
+        .messages;
+      expect(initialWindow.map((message) => message.text)).toEqual([
+        longHistory[0],
+        ...longHistory.slice(-199),
+      ]);
+      yield* write(appended, true, 30);
+      expect(yield* importer.run).toEqual({ importedCount: 0, skippedCount: 0 });
+      const afterAppend = (yield* projections.getThreadRecords(longThreadId, ["messages"]))
+        .messages;
+      expect(afterAppend.slice(0, 200)).toEqual(initialWindow);
+      expect(afterAppend.slice(200).map((message) => message.text)).toEqual(
+        appended.slice(longHistory.length),
+      );
+      // A migrated null digest stays unverified until the saved history matches exactly.
+      const row = Option.getOrThrow(yield* runtime.getByThreadId({ threadId: longThreadId }));
+      const source = AgentSessionScanner.decodeImportedTranscriptPayload(row.runtimePayload).pipe(
+        Option.getOrThrow,
+      ).importedTranscripts![0]!;
+      yield* runtime.recordImportedTranscript({
+        threadId: longThreadId,
+        source: { ...source, contentDigest: null },
+      });
+      const rewrittenAfterNull = appended.slice();
+      rewrittenAfterNull[100] = "Changed represented history during null admission";
+      yield* write(rewrittenAfterNull, true, 40);
+      expect(yield* importer.run).toEqual({ importedCount: 0, skippedCount: 1 });
+      expect((yield* projections.getThreadRecords(longThreadId, ["messages"])).messages).toEqual(
+        afterAppend,
+      );
+      yield* write([...rewrittenAfterNull, "Append after null admission"], true, 45);
+      expect(yield* importer.run).toEqual({ importedCount: 0, skippedCount: 1 });
+      expect((yield* projections.getThreadRecords(longThreadId, ["messages"])).messages).toEqual(
+        afterAppend,
+      );
+      // A source with unchanged bytes cannot authorize replacing a user-edited message.
+      yield* runtime.recordImportedTranscript({
+        threadId: longThreadId,
+        source: { ...source, contentDigest: source.contentDigest },
+      });
+      const sink = yield* EventSink.EventSinkV2;
+      const userEdited = { ...afterAppend[5]!, text: "User edit retained" };
+      yield* sink.write({
+        events: [
+          {
+            id: EventId.make("import-user-edit"),
+            type: "message.updated",
+            threadId: longThreadId,
+            occurredAt: now,
+            payload: userEdited,
+          },
+        ],
+      });
+      yield* write([...appended, "Append after user edit"], true, 50);
+      expect(yield* importer.run).toEqual({ importedCount: 0, skippedCount: 1 });
+      expect((yield* projections.getThreadRecords(longThreadId, ["messages"])).messages[5]).toEqual(
+        userEdited,
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(persistence.pipe(Layer.provideMerge(NodeServices.layer))),
+    ),
 );
 
 it.effect("re-import brings a continued transcript into an import thread with no runs", () =>
@@ -493,14 +806,24 @@ it.effect("re-import brings a continued transcript into an import thread with no
       first.source.providerSessionId,
       "claudeAgent",
     );
-    continued.source.size = 200;
-    continued.source.mtimeMs = 3;
+    continued.source.contentDigest = "b".repeat(64);
     continued.thread.messages.push(
       { role: "user", text: "Continue in the terminal", createdAt: timestamp },
       { role: "assistant", text: "Continued in the terminal", createdAt: timestamp },
     );
 
-    expect(yield* (yield* makeImporter([continued])).run).toMatchObject({ skippedCount: 0 });
+    expect(
+      yield* (yield* makeImporter([
+        {
+          ...continued,
+          _tag: "ChangedImportedTranscript",
+          continuation: {
+            previousMessages: first.thread.messages,
+            appendedMessages: continued.thread.messages.slice(first.thread.messages.length),
+          },
+        },
+      ])).run,
+    ).toMatchObject({ skippedCount: 0 });
     expect(
       (yield* projections.getThreadRecords(threadId, ["messages"])).messages.map(
         (message) => message.text,
@@ -538,8 +861,7 @@ it.effect("re-import brings back a deleted import thread with its continued tran
       first.source.providerSessionId,
       "claudeAgent",
     );
-    continued.source.size = 200;
-    continued.source.mtimeMs = 3;
+    continued.source.contentDigest = "b".repeat(64);
     continued.thread.messages.push(
       { role: "user", text: "Continue in the terminal", createdAt: timestamp },
       { role: "assistant", text: "Continued in the terminal", createdAt: timestamp },
@@ -593,14 +915,24 @@ it.effect("re-import leaves an import thread that has runs at its stored message
       ],
     });
     const continued = candidate(CODEX_MODEL_SELECTION, first.source.providerSessionId);
-    continued.source.size = 200;
-    continued.source.mtimeMs = 3;
+    continued.source.contentDigest = "b".repeat(64);
     continued.thread.messages.push(
       { role: "user", text: "Continue outside T3", createdAt: timestamp },
       { role: "assistant", text: "Native continuation", createdAt: timestamp },
     );
 
-    expect(yield* (yield* makeImporter([continued])).run).toMatchObject({ skippedCount: 1 });
+    expect(
+      yield* (yield* makeImporter([
+        {
+          ...continued,
+          _tag: "ChangedImportedTranscript",
+          continuation: {
+            previousMessages: first.thread.messages,
+            appendedMessages: continued.thread.messages.slice(first.thread.messages.length),
+          },
+        },
+      ])).run,
+    ).toMatchObject({ skippedCount: 1 });
     expect(
       (yield* projections.getThreadRecords(threadId, ["messages"])).messages.map(
         (message) => message.text,

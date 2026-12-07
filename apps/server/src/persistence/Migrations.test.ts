@@ -18,6 +18,7 @@ import {
 import * as DatabaseMigrationProgress from "./DatabaseMigrationProgress.ts";
 
 import { migrationManifest, runMigrations } from "./Migrations.ts";
+import normalizeImportedTranscripts from "./Migrations/132_ImportedTranscriptContentIdentity.ts";
 
 const v2Migrations = migrationManifest.filter(([id]) => id >= 55);
 const newerMigrationId = Math.max(...migrationManifest.map(([id]) => id)) + 1;
@@ -39,6 +40,69 @@ const v2TableCount = Effect.gen(function* () {
 });
 
 describe("runMigrations", () => {
+  it.effect(
+    "normalizes imported source credentials atomically without rewriting sessions or unrelated payload",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* runMigrations({ toMigrationInclusive: 131 });
+        const source = {
+          provider: "pi",
+          providerInstanceId: "pi-personal",
+          providerSessionId: "session-one",
+          filePath: "/unavailable/old.jsonl",
+          device: 42,
+          inode: "123",
+          size: 101,
+          mtimeMs: 7,
+          birthtimeMs: 6,
+        };
+        const payload = {
+          cwd: "/project",
+          custom: { userEdit: "preserved" },
+          importedTranscripts: [source],
+        };
+        const cursor = JSON.stringify({ threadId: source.filePath, custom: "preserved" });
+        yield* sql`INSERT INTO provider_session_runtime (thread_id, provider_name, provider_instance_id, adapter_key, runtime_mode, status, last_seen_at, resume_cursor_json, runtime_payload_json)
+        VALUES ('import:pi-personal:session-one', 'pi', 'pi-personal', 'pi', 'full-access', 'stopped', '2026-12-07T00:00:00.000Z', ${cursor}, ${JSON.stringify(payload)})`;
+        yield* sql`INSERT INTO provider_session_runtime (thread_id, provider_name, provider_instance_id, adapter_key, status, last_seen_at, runtime_payload_json)
+        VALUES ('invalid', 'pi', 'pi', 'pi', 'stopped', '2026-12-07T00:00:00.000Z', '{invalid')`;
+        const before = yield* sql`SELECT * FROM provider_session_runtime ORDER BY thread_id`;
+        const failed = yield* Effect.exit(runMigrations());
+        assert.isTrue(Exit.isFailure(failed));
+        assert.include(String(failed), "InvalidImportedTranscript");
+        assert.deepStrictEqual(
+          yield* sql`SELECT * FROM provider_session_runtime ORDER BY thread_id`,
+          before,
+        );
+        assert.strictEqual((yield* history).at(-1)?.[0], 131);
+        yield* sql`DELETE FROM provider_session_runtime WHERE thread_id = 'invalid'`;
+        yield* runMigrations();
+        const rows = yield* sql<{
+          runtime_payload_json: string;
+          resume_cursor_json: string;
+        }>`SELECT runtime_payload_json, resume_cursor_json FROM provider_session_runtime`;
+        const {
+          device: _device,
+          inode: _inode,
+          size: _size,
+          mtimeMs: _mtime,
+          birthtimeMs: _birthtime,
+          ...retained
+        } = source;
+        assert.deepStrictEqual(JSON.parse(rows[0]!.runtime_payload_json), {
+          ...payload,
+          importedTranscripts: [{ ...retained, contentDigest: null }],
+        });
+        assert.strictEqual(rows[0]!.resume_cursor_json, cursor);
+        yield* normalizeImportedTranscripts;
+        assert.deepStrictEqual(
+          yield* sql`SELECT runtime_payload_json, resume_cursor_json FROM provider_session_runtime`,
+          rows,
+        );
+        assert.deepStrictEqual(yield* runMigrations(), []);
+      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
   it.effect("refuses to start when another migration took a V2 id", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;

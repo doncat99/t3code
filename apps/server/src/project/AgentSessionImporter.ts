@@ -230,6 +230,122 @@ const make = Effect.gen(function* () {
           `import:${source.providerInstanceId}:${source.providerSessionId}`,
         );
         if (outcome._tag === "AlreadyImported") {
+          if (source.provider === "pi") {
+            const previousSource = completedSources.find(
+              (previous) =>
+                previous.provider === source.provider &&
+                previous.providerInstanceId === source.providerInstanceId &&
+                previous.providerSessionId === source.providerSessionId,
+            );
+            yield* threadCommands
+              .withLock(
+                threadId,
+                Effect.gen(function* () {
+                  const { providerThreads } = yield* orchestrator.getThreadRecords(threadId, [
+                    "providerThreads",
+                  ]);
+                  for (const providerThread of providerThreads) {
+                    if (
+                      previousSource === undefined ||
+                      providerThread.driver !== "pi" ||
+                      providerThread.providerInstanceId !== source.providerInstanceId ||
+                      providerThread.nativeThreadRef?.nativeId !== previousSource.filePath ||
+                      previousSource.filePath === source.filePath
+                    )
+                      continue;
+                    yield* eventSink.write({
+                      events: [
+                        {
+                          id: yield* idAllocator.allocate.event({ threadId }),
+                          type: "provider-thread.updated",
+                          threadId,
+                          driver: ProviderDriverKind.make("pi"),
+                          providerInstanceId: source.providerInstanceId,
+                          occurredAt: providerThread.updatedAt,
+                          payload: {
+                            ...providerThread,
+                            nativeThreadRef: {
+                              driver: ProviderDriverKind.make("pi"),
+                              nativeId: source.filePath,
+                              strength: "strong",
+                            },
+                          },
+                        },
+                      ],
+                    });
+                  }
+                }),
+              )
+              .pipe(
+                Effect.mapError(
+                  (cause) => new AgentSessionScanError({ operation: "read-projects", cause }),
+                ),
+              );
+          }
+          yield* runtimes
+            .recordImportedTranscript({ threadId, source })
+            .pipe(
+              Effect.mapError(
+                (cause) => new AgentSessionScanError({ operation: "read-projects", cause }),
+              ),
+            );
+          importedThreadIds.add(threadId);
+          return;
+        }
+        if (outcome._tag === "UnverifiedImportedTranscript") {
+          const verified = yield* threadCommands
+            .withLock(
+              threadId,
+              Effect.gen(function* () {
+                const existing = yield* Effect.option(orchestrator.getThreadRecords(threadId, []));
+                if (
+                  Option.isNone(existing) ||
+                  existing.value.thread.projectId !== input.projectId ||
+                  existing.value.thread.historyOrigin !== "v1_import" ||
+                  existing.value.thread.deletedAt !== null
+                ) {
+                  return false;
+                }
+                const { messages, runs } = yield* orchestrator.getThreadRecords(threadId, [
+                  "messages",
+                  "runs",
+                ]);
+                return (
+                  runs.length === 0 &&
+                  messages.length === outcome.thread.messages.length &&
+                  messages.every(
+                    (message, index) =>
+                      message.role === outcome.thread.messages[index]?.role &&
+                      message.text === outcome.thread.messages[index]?.text &&
+                      message.attachments.length === 0 &&
+                      message.runId === null &&
+                      message.nodeId === null &&
+                      !message.streaming &&
+                      message.creationSource === "server" &&
+                      message.createdBy === (message.role === "user" ? "user" : "agent"),
+                  )
+                );
+              }),
+            )
+            .pipe(
+              Effect.catch((cause) =>
+                Effect.logWarning("Could not verify a migrated imported transcript", {
+                  source,
+                  cause,
+                }).pipe(Effect.as(false)),
+              ),
+            );
+          if (!verified) {
+            skippedCount += 1;
+            return;
+          }
+          yield* runtimes
+            .recordImportedTranscript({ threadId, source })
+            .pipe(
+              Effect.mapError(
+                (cause) => new AgentSessionScanError({ operation: "read-projects", cause }),
+              ),
+            );
           importedThreadIds.add(threadId);
           return;
         }
@@ -273,6 +389,7 @@ const make = Effect.gen(function* () {
             { onConflict: "ignore" },
           );
           const existing = yield* Effect.option(orchestrator.getThreadRecords(threadId, []));
+          if (outcome._tag === "ChangedImportedTranscript" && Option.isNone(existing)) return false;
           if (Option.isSome(existing)) {
             if (existing.value.thread.projectId !== input.projectId) {
               return yield* new AgentSessionThreadProjectConflictError({
@@ -285,6 +402,43 @@ const make = Effect.gen(function* () {
               return yield* new AgentSessionThreadModifiedError({ threadId });
             }
           }
+          const continuationPreserved = Effect.gen(function* () {
+            const { messages: stored, runs } = yield* orchestrator.getThreadRecords(threadId, [
+              "messages",
+              "runs",
+            ]);
+            const previous = outcome.continuation?.previousMessages;
+            const admitted =
+              previous === undefined || stored.length > previous.length
+                ? []
+                : stored.length === 1
+                  ? [previous[0]]
+                  : [previous[0], ...previous.slice(-(stored.length - 1))];
+            // Transcript timestamps may originate in mtime. They are not durable identity.
+            return (
+              previous !== undefined &&
+              outcome.continuation!.appendedMessages.length > 0 &&
+              runs.length === 0 &&
+              stored.length > 0 &&
+              stored.length <= previous.length &&
+              stored.every((message, index) => {
+                const current = admitted[index];
+                return (
+                  current !== undefined &&
+                  message.role === current.role &&
+                  message.text === current.text &&
+                  DateTime.toEpochMillis(message.updatedAt) ===
+                    DateTime.toEpochMillis(message.createdAt) &&
+                  message.attachments.length === 0 &&
+                  message.runId === null &&
+                  message.nodeId === null &&
+                  !message.streaming &&
+                  message.creationSource === "server" &&
+                  message.createdBy === (current.role === "user" ? "user" : "agent")
+                );
+              })
+            );
+          });
           if (Option.isSome(existing) && existing.value.thread.deletedAt === null) {
             // A transcript can change after the import. A thread without runs holds only
             // imported history, so it takes the changed messages; record the transcript
@@ -296,6 +450,30 @@ const make = Effect.gen(function* () {
                   "messages",
                   "runs",
                 ]);
+                if (
+                  outcome._tag === "ChangedImportedTranscript" &&
+                  !(yield* continuationPreserved)
+                ) {
+                  yield* Effect.logWarning(
+                    "Imported transcript content changed without a lossless continuation; existing conversation preserved",
+                    { source },
+                  );
+                  return false;
+                }
+                if (outcome._tag === "ChangedImportedTranscript") {
+                  const events = outcome.continuation!.appendedMessages.flatMap((message, index) =>
+                    messageEvents({ threadId, index: stored.length + index, message }),
+                  );
+                  yield* eventSink.write({
+                    events: yield* Effect.forEach(events, (event) =>
+                      Effect.map(idAllocator.allocate.event({ threadId }), (id) => ({
+                        ...event,
+                        id,
+                      })),
+                    ),
+                  });
+                  return true;
+                }
                 const changed = thread.messages.flatMap((message, index) =>
                   stored[index]?.role === message.role && stored[index]?.text === message.text
                     ? []
@@ -439,6 +617,11 @@ const make = Effect.gen(function* () {
             : yield* threadCommands.withLock(
                 threadId,
                 Effect.gen(function* () {
+                  if (
+                    outcome._tag === "ChangedImportedTranscript" &&
+                    !(yield* continuationPreserved)
+                  )
+                    return null;
                   yield* maintenance.purgeDeletedThread(threadId);
                   // The purge leaves a thread that a live fork still shows or that queued teardown
                   // still reads; its title marks one that ran. That teardown works by thread id,

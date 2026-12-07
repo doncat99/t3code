@@ -268,7 +268,8 @@ export const make = Effect.gen(function* () {
                   WHEN type = 'object' THEN
                     json_extract(value, '$.providerInstanceId')
                       IS NOT json_extract(${source}, '$.providerInstanceId')
-                    OR json_extract(value, '$.filePath') IS NOT json_extract(${source}, '$.filePath')
+                    OR json_extract(value, '$.provider') IS NOT json_extract(${source}, '$.provider')
+                    OR json_extract(value, '$.providerSessionId') IS NOT json_extract(${source}, '$.providerSessionId')
                   ELSE 0
                 END
                 UNION ALL
@@ -278,6 +279,20 @@ export const make = Effect.gen(function* () {
           )
           FROM current_runtime
         )
+        , resume_cursor_json = CASE
+            WHEN json_extract(${source}, '$.provider') = 'pi'
+              AND json_valid(resume_cursor_json)
+              AND EXISTS (
+                SELECT 1 FROM current_runtime, json_each(payload, '$.importedTranscripts')
+                WHERE json_extract(value, '$.provider') = 'pi'
+                  AND json_extract(value, '$.providerInstanceId') = json_extract(${source}, '$.providerInstanceId')
+                  AND json_extract(value, '$.providerSessionId') = json_extract(${source}, '$.providerSessionId')
+                  AND json_extract(value, '$.filePath') = json_extract(resume_cursor_json, '$.threadId')
+              )
+            THEN json_set(CASE WHEN json_valid(resume_cursor_json) AND json_type(resume_cursor_json) = 'object'
+              THEN resume_cursor_json ELSE '{}' END, '$.threadId', json_extract(${source}, '$.filePath'))
+            ELSE resume_cursor_json
+          END
         WHERE thread_id = ${threadId}
       `,
   });

@@ -142,9 +142,9 @@ export const piUsageReader: ProviderUsageReader<PiSettings, Path.Path> = {
     // --session-dir moves only T3-launched sessions; terminal sessions stay in Pi's own directory.
     return [
       ...(launchDir !== undefined && path.isAbsolute(launchDir)
-        ? [{ dir: path.resolve(launchDir) }]
+        ? [{ dir: path.resolve(launchDir), sourceSlot: "launch-session-dir" }]
         : []),
-      { dir: resolvePiSessionsDir(environment, launchHome, path) },
+      { dir: resolvePiSessionsDir(environment, launchHome, path), sourceSlot: "pi-home-sessions" },
     ];
   }),
 };
