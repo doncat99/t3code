@@ -99,6 +99,8 @@ import {
   replaceTextRange,
 } from "../../composer-logic";
 import { DEFAULT_COMPOSER_PLACEHOLDER } from "../../composerPlaceholder";
+import { ComposerHostTools } from "./ComposerHostTools";
+import { readWorkbenchHost } from "../../workbenchHost";
 import { deriveComposerSendState, getAntigravitySendBlockReason } from "../ChatView.logic";
 import { threadHasStarted } from "../../lib/chatThreadActions";
 import {
@@ -418,6 +420,7 @@ export interface ChatComposerHandle {
 }
 
 export interface ChatComposerProps {
+  hostContextWindow?: { readonly usedTokens: number; readonly maxTokens: number | null } | null;
   composerDraftTarget: ScopedThreadRef | DraftId;
   environmentId: EnvironmentId;
   canOperateThread: boolean;
@@ -4366,8 +4369,30 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     "hidden sm:flex",
                 )}
               >
-                {composerAttachButton && !dictationTakesFooter ? (
+                {composerAttachButton &&
+                !dictationTakesFooter &&
+                !readWorkbenchHost()?.onComposerToolsChange ? (
                   <div className="me-2">{composerAttachButton}</div>
+                ) : null}
+                {!dictationTakesFooter ? (
+                  <ComposerHostTools
+                    state={{
+                      threadId: activeThreadId ?? routeThreadRef.threadId,
+                      prompt,
+                      modelSelection: { instanceId: selectedInstanceId, model: selectedModel },
+                      contextWindow: props.hostContextWindow ?? null,
+                    }}
+                  />
+                ) : null}
+                {speechInput.available &&
+                !dictationTakesFooter &&
+                readWorkbenchHost()?.onComposerToolsChange ? (
+                  <ComposerSpeechButton
+                    state={speechInput.state}
+                    shortcutLabel={dictationShortcutLabel}
+                    disabled={dictationDisabled}
+                    onStart={() => void speechInput.start()}
+                  />
                 ) : null}
                 <div
                   data-chat-composer-actions="right"
@@ -4421,6 +4446,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   >
                     {speechInput.available ? (
                       <>
+                        {!readWorkbenchHost()?.onComposerToolsChange ? (
+                          <ComposerSpeechButton
+                            state={speechInput.state}
+                            shortcutLabel={dictationShortcutLabel}
+                            disabled={dictationDisabled}
+                            onStart={() => void speechInput.start()}
+                          />
+                        ) : null}
                         <ComposerSpeechRecordingPill
                           state={speechInput.state}
                           progress={null}
@@ -4433,12 +4466,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                           onStop={() => void speechInput.stop()}
                           onCancel={() => speechInput.cancel()}
                           onSkipPostProcessing={() => speechInput.skipPostProcessing()}
-                        />
-                        <ComposerSpeechButton
-                          state={speechInput.state}
-                          shortcutLabel={dictationShortcutLabel}
-                          disabled={dictationDisabled}
-                          onStart={() => void speechInput.start()}
                         />
                       </>
                     ) : null}

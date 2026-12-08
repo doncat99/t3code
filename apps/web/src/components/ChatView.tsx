@@ -4181,6 +4181,14 @@ export default function ChatView(props: ChatViewProps) {
                             ) : null}
                             {!composerMounted ? null : (
                               <ChatComposer
+                                hostContextWindow={
+                                  activeContextWindow
+                                    ? {
+                                        usedTokens: activeContextWindow.usedTokens,
+                                        maxTokens: activeContextWindow.maxTokens ?? null,
+                                      }
+                                    : null
+                                }
                                 canOperateThread={canOperateThread}
                                 reportedModelSelection={reportedModelSelection}
                                 multipleModelSelections={multipleModelSelections}

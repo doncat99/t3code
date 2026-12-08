@@ -47,7 +47,16 @@ export interface ConversationHost {
   }): void;
 }
 
+export interface ComposerHostState {
+  readonly threadId: string;
+  readonly prompt: string;
+  readonly modelSelection: { readonly instanceId: string; readonly model: string };
+  readonly contextWindow: { readonly usedTokens: number; readonly maxTokens: number | null } | null;
+}
+
 export interface WorkbenchHostOptions {
+  readonly onComposerToolsChange?: (container: HTMLElement, state: ComposerHostState) => void;
+  readonly onComposerToolsUnmount?: (container: HTMLElement) => void;
   readonly conversation?: ConversationHost;
   readonly branding?: {
     readonly appName: string;
