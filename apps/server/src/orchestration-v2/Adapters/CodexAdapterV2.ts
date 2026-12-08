@@ -4843,14 +4843,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 ? trimText(action.url)
                 : undefined;
             let results: Array<{ url: string }> | undefined;
-            if (sourceUrl !== undefined) {
-              try {
-                const url = new URL(sourceUrl);
-                if (url.protocol === "http:" || url.protocol === "https:") {
-                  results = [{ url: sourceUrl }];
-                }
-              } catch {
-                // A provider's opaque reference is not a clickable web source.
+            if (sourceUrl !== undefined && URL.canParse(sourceUrl)) {
+              const url = new URL(sourceUrl);
+              if (url.protocol === "http:" || url.protocol === "https:") {
+                results = [{ url: sourceUrl }];
               }
             }
             const { status } = input;
