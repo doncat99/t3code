@@ -10052,6 +10052,7 @@
   "5e304d3afa0b58f1": "Avbröts av en omstyrning",
   "a060187e70ab99ff": "Ny modell",
   "9c02cb24883723b8": "Ny",
+  "3e14dfb27e64b146": "Kontextlängd (token)",
   "6be60e9733a1cef6": "Ta bort från favoriter",
   "3cd02de4e4cc8443": "Lägg till i favoriter",
   "5c07d8f2e865bc06": "Inte tillgänglig",
@@ -10189,6 +10190,10 @@
     ]
   ],
   "95fcf13ff18f4fd5": "Modellväljaren är inaktiverad",
+  "d8f918c9ddc9fd5b": "Kontextlängd",
+  "f52675279b584efe": "token",
+  "6d4b756585b8cd86": "Förmågor",
+  "4bf122c6e5c0af4a": "Modellinställningar",
   "3c51037d13118ac9": [
     "Öppna leverantörskonfigurationen för att installera ",
     ["provider"],
@@ -10803,6 +10808,10 @@
   "dbdefddd97dbdbac": "Flytta tråd",
   "2eb5dc55455e0d27": "(tomt svar)",
   "afe99176d9110617": "Forka från det här svaret",
+  "8bc207307f94f321": "Det gick inte att läsa in feedback.",
+  "b3bfc801be71820c": "Hjälpsamt svar",
+  "a4b029b55814b88f": "Inte hjälpsamt svar",
+  "8bc5de03dc01de37": "Det gick inte att spara feedback.",
   "11fc20f20336b19a": "Svara på det här svaret",
   "f6958f38dc87c712": "Forka från det här svaret",
   "72f8e14b1246d224": "Svara på det här svaret",
@@ -21098,7 +21107,7 @@
   "5d79960ab601b701": "Välj kortkommando",
   "2fbd421139ce3c29": "Gå tillbaka",
   "c4828c33d09ed09c": "Gå framåt",
-  "18600b36873c0a35": "T3 Code start",
+  "1b8d12f1c3904289": ["Startsidan för ", ["appName"]],
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -22588,9 +22597,5 @@
   "8a7fde7c3ead39fc": "Granskningsguiden är klar",
   "6d7f7e9d1c304fbf": "Granskningsguiden misslyckades",
   "3c0251c48f1b09b1": "Öppna guiden",
-  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide",
-  "d8f918c9ddc9fd5b": "Kontextlängd",
-  "f52675279b584efe": "token",
-  "6d4b756585b8cd86": "Förmågor",
-  "4bf122c6e5c0af4a": "Modellinställningar"
+  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide"
 }

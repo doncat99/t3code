@@ -10162,6 +10162,7 @@
   "5e304d3afa0b58f1": "Interrompu par une réorientation",
   "a060187e70ab99ff": "Nouveau modèle",
   "9c02cb24883723b8": "Nouveau",
+  "3e14dfb27e64b146": "Taille du contexte (tokens)",
   "6be60e9733a1cef6": "Retirer des favoris",
   "3cd02de4e4cc8443": "Ajouter aux favoris",
   "5c07d8f2e865bc06": "Indisponible",
@@ -10299,6 +10300,10 @@
     ]
   ],
   "95fcf13ff18f4fd5": "Le sélecteur de modèle est désactivé",
+  "d8f918c9ddc9fd5b": "Longueur du contexte",
+  "f52675279b584efe": "tokens",
+  "6d4b756585b8cd86": "Capacités",
+  "4bf122c6e5c0af4a": "Configuration du modèle",
   "3c51037d13118ac9": [
     "Ouvrez la configuration du fournisseur pour installer ",
     ["provider"],
@@ -10915,6 +10920,10 @@
   "dbdefddd97dbdbac": "Déplacer le fil",
   "2eb5dc55455e0d27": "(réponse vide)",
   "afe99176d9110617": "Créer un fork depuis cette réponse",
+  "8bc207307f94f321": "Impossible de charger l’avis.",
+  "b3bfc801be71820c": "Réponse utile",
+  "a4b029b55814b88f": "Réponse inutile",
+  "8bc5de03dc01de37": "Impossible d’enregistrer l’avis.",
   "11fc20f20336b19a": "Répondre à cette réponse",
   "f6958f38dc87c712": "Créer un fork depuis cette réponse",
   "72f8e14b1246d224": "Répondre à cette réponse",
@@ -21317,7 +21326,7 @@
   "5d79960ab601b701": "Choisir un raccourci",
   "2fbd421139ce3c29": "Revenir en arrière",
   "c4828c33d09ed09c": "Avancer",
-  "18600b36873c0a35": "Accueil T3 Code",
+  "1b8d12f1c3904289": ["Accueil de ", ["appName"]],
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -22846,9 +22855,5 @@
   "8a7fde7c3ead39fc": "Guide de revue prêt",
   "6d7f7e9d1c304fbf": "Échec du guide de revue",
   "3c0251c48f1b09b1": "Ouvrir le guide",
-  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue",
-  "d8f918c9ddc9fd5b": "Longueur du contexte",
-  "f52675279b584efe": "tokens",
-  "6d4b756585b8cd86": "Capacités",
-  "4bf122c6e5c0af4a": "Configuration du modèle"
+  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue"
 }

@@ -11076,6 +11076,7 @@
   "5e304d3afa0b58f1": "Ucięte przez sterowanie",
   "a060187e70ab99ff": "Nowy model",
   "9c02cb24883723b8": "Nowy",
+  "3e14dfb27e64b146": "Długość kontekstu (tokeny)",
   "6be60e9733a1cef6": "Usuń z ulubionych",
   "3cd02de4e4cc8443": "Dodaj do ulubionych",
   "5c07d8f2e865bc06": "Niedostępne",
@@ -11217,6 +11218,10 @@
     ]
   ],
   "95fcf13ff18f4fd5": "Wybór modeli jest wyłączony",
+  "d8f918c9ddc9fd5b": "Długość kontekstu",
+  "f52675279b584efe": "tokeny",
+  "6d4b756585b8cd86": "Możliwości",
+  "4bf122c6e5c0af4a": "Konfiguracja modelu",
   "3c51037d13118ac9": [
     "Otwórz konfigurację dostawcy, aby zainstalować ",
     ["provider"],
@@ -11839,6 +11844,10 @@
   "dbdefddd97dbdbac": "Przenieś wątek",
   "2eb5dc55455e0d27": "(pusta odpowiedź)",
   "afe99176d9110617": "Forkuj z tej odpowiedzi",
+  "8bc207307f94f321": "Nie udało się wczytać opinii.",
+  "b3bfc801be71820c": "Pomocna odpowiedź",
+  "a4b029b55814b88f": "Niepomocna odpowiedź",
+  "8bc5de03dc01de37": "Nie udało się zapisać opinii.",
   "11fc20f20336b19a": "Odpowiedz na tę odpowiedź",
   "f6958f38dc87c712": "Forkuj z tej odpowiedzi",
   "72f8e14b1246d224": "Odpowiedz na tę odpowiedź",
@@ -22721,7 +22730,7 @@
   "5d79960ab601b701": "Wybierz skrót",
   "2fbd421139ce3c29": "Wstecz",
   "c4828c33d09ed09c": "Do przodu",
-  "18600b36873c0a35": "Strona główna T3 Code",
+  "1b8d12f1c3904289": ["Strona główna ", ["appName"]],
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -24370,9 +24379,5 @@
   "8a7fde7c3ead39fc": "Przewodnik przeglądu gotowy",
   "6d7f7e9d1c304fbf": "Przewodnik przeglądu nie powiódł się",
   "3c0251c48f1b09b1": "Otwórz przewodnik",
-  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu",
-  "d8f918c9ddc9fd5b": "Długość kontekstu",
-  "f52675279b584efe": "tokeny",
-  "6d4b756585b8cd86": "Możliwości",
-  "4bf122c6e5c0af4a": "Konfiguracja modelu"
+  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu"
 }

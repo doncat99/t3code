@@ -10188,6 +10188,7 @@
   "5e304d3afa0b58f1": "Durch Umlenken abgebrochen",
   "a060187e70ab99ff": "Neues Modell",
   "9c02cb24883723b8": "Neu",
+  "3e14dfb27e64b146": "Kontextlänge (Tokens)",
   "6be60e9733a1cef6": "Aus Favoriten entfernen",
   "3cd02de4e4cc8443": "Zu Favoriten hinzufügen",
   "5c07d8f2e865bc06": "Nicht verfügbar",
@@ -10326,6 +10327,10 @@
     ]
   ],
   "95fcf13ff18f4fd5": "Modellauswahl ist deaktiviert",
+  "d8f918c9ddc9fd5b": "Kontextlänge",
+  "f52675279b584efe": "Tokens",
+  "6d4b756585b8cd86": "Fähigkeiten",
+  "4bf122c6e5c0af4a": "Modellkonfiguration",
   "3c51037d13118ac9": [
     "Öffne die Anbietereinrichtung, um ",
     ["provider"],
@@ -10973,6 +10978,10 @@
   "dbdefddd97dbdbac": "Thread verschieben",
   "2eb5dc55455e0d27": "(leere Antwort)",
   "afe99176d9110617": "Ab dieser Antwort forken",
+  "8bc207307f94f321": "Feedback konnte nicht geladen werden.",
+  "b3bfc801be71820c": "Hilfreiche Antwort",
+  "a4b029b55814b88f": "Nicht hilfreiche Antwort",
+  "8bc5de03dc01de37": "Feedback konnte nicht gespeichert werden.",
   "11fc20f20336b19a": "Auf diese Antwort antworten",
   "f6958f38dc87c712": "Ab dieser Antwort forken",
   "72f8e14b1246d224": "Auf diese Antwort antworten",
@@ -21279,7 +21288,7 @@
   "5d79960ab601b701": "Tastenkürzel wählen",
   "2fbd421139ce3c29": "Zurück",
   "c4828c33d09ed09c": "Vorwärts",
-  "18600b36873c0a35": "T3-Code-Startseite",
+  "1b8d12f1c3904289": ["Startseite von ", ["appName"]],
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -22803,9 +22812,5 @@
   "8a7fde7c3ead39fc": "Review-Leitfaden bereit",
   "6d7f7e9d1c304fbf": "Review-Leitfaden fehlgeschlagen",
   "3c0251c48f1b09b1": "Leitfaden öffnen",
-  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden",
-  "d8f918c9ddc9fd5b": "Kontextlänge",
-  "f52675279b584efe": "Tokens",
-  "6d4b756585b8cd86": "Fähigkeiten",
-  "4bf122c6e5c0af4a": "Modellkonfiguration"
+  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden"
 }

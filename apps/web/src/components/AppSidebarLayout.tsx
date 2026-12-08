@@ -429,7 +429,9 @@ export function AppSidebarLayout({
   showSidebar?: boolean;
 }) {
   const gt = useGT();
-  const hostSidebar = readWorkbenchHost()?.getRegionContainer?.("sidebar");
+  const workbenchHost = readWorkbenchHost();
+  const hostSidebar = workbenchHost?.getRegionContainer?.("sidebar");
+  const onToggleSidebar = hostSidebar ? workbenchHost?.onToggleSidebar : undefined;
   const sidebarArea = workspaceAreaProps("sidebar", 0, gt`Threads`);
   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({
     observedKey: null,
@@ -481,7 +483,7 @@ export function AppSidebarLayout({
       <SidebarProvider
         className={readWorkbenchHost() ? "h-full! min-h-0!" : "h-dvh! min-h-0!"}
         data-panel-animations={routePanelAnimationsActive ? "true" : "false"}
-        onToggleSidebar={hostSidebar ? readWorkbenchHost()?.onToggleSidebar : undefined}
+        {...(onToggleSidebar ? { onToggleSidebar } : {})}
         storageKey="chat_thread_sidebar_open"
         style={sidebarProviderStyle}
       >

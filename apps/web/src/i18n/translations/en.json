@@ -9938,6 +9938,7 @@
   "5e304d3afa0b58f1": "Cut off by a steer",
   "a060187e70ab99ff": "New model",
   "9c02cb24883723b8": "New",
+  "3e14dfb27e64b146": "Context length (tokens)",
   "6be60e9733a1cef6": "Remove from favorites",
   "3cd02de4e4cc8443": "Add to favorites",
   "5c07d8f2e865bc06": "Unavailable",
@@ -10075,6 +10076,10 @@
     ]
   ],
   "95fcf13ff18f4fd5": "Model picker is disabled",
+  "d8f918c9ddc9fd5b": "Context Length",
+  "f52675279b584efe": "tokens",
+  "6d4b756585b8cd86": "Abilities",
+  "4bf122c6e5c0af4a": "Model Config",
   "3c51037d13118ac9": ["Open provider setup to install ", ["provider"], " on this environment."],
   "6a49813d2ae570a1": "Open provider setup to sign in with Google.",
   "f376b78c2218f894": "Open provider setup to sign in.",
@@ -10677,6 +10682,10 @@
   "dbdefddd97dbdbac": "Move thread",
   "2eb5dc55455e0d27": "(empty response)",
   "afe99176d9110617": "Fork from this response",
+  "8bc207307f94f321": "Feedback could not be loaded.",
+  "b3bfc801be71820c": "Helpful response",
+  "a4b029b55814b88f": "Unhelpful response",
+  "8bc5de03dc01de37": "Feedback could not be saved.",
   "11fc20f20336b19a": "Reply to this response",
   "f6958f38dc87c712": "Fork from this response",
   "72f8e14b1246d224": "Reply to this response",
@@ -20937,7 +20946,7 @@
   "5d79960ab601b701": "Choose shortcut",
   "2fbd421139ce3c29": "Go back",
   "c4828c33d09ed09c": "Go forward",
-  "18600b36873c0a35": "T3 Code home",
+  "1b8d12f1c3904289": [["appName"], " home"],
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -22443,9 +22452,5 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide",
-  "d8f918c9ddc9fd5b": "Context Length",
-  "f52675279b584efe": "tokens",
-  "6d4b756585b8cd86": "Abilities",
-  "4bf122c6e5c0af4a": "Model Config"
+  "f105ebba00bd4f07": "Could not start a review guide"
 }

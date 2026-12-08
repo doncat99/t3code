@@ -10091,6 +10091,7 @@
   "5e304d3afa0b58f1": "Cortado por una redirección",
   "a060187e70ab99ff": "Modelo nuevo",
   "9c02cb24883723b8": "Nuevo",
+  "3e14dfb27e64b146": "Longitud del contexto (tokens)",
   "6be60e9733a1cef6": "Quitar de favoritos",
   "3cd02de4e4cc8443": "Añadir a favoritos",
   "5c07d8f2e865bc06": "No disponible",
@@ -10228,6 +10229,10 @@
     ]
   ],
   "95fcf13ff18f4fd5": "El selector de modelos está desactivado",
+  "d8f918c9ddc9fd5b": "Longitud del contexto",
+  "f52675279b584efe": "tokens",
+  "6d4b756585b8cd86": "Capacidades",
+  "4bf122c6e5c0af4a": "Configuración del modelo",
   "3c51037d13118ac9": [
     "Abre la configuración del proveedor para instalar ",
     ["provider"],
@@ -10834,6 +10839,10 @@
   "dbdefddd97dbdbac": "Mover hilo",
   "2eb5dc55455e0d27": "(respuesta vacía)",
   "afe99176d9110617": "Bifurcar desde esta respuesta",
+  "8bc207307f94f321": "No se pudo cargar la valoración.",
+  "b3bfc801be71820c": "Respuesta útil",
+  "a4b029b55814b88f": "Respuesta no útil",
+  "8bc5de03dc01de37": "No se pudo guardar la valoración.",
   "11fc20f20336b19a": "Responder a esta respuesta",
   "f6958f38dc87c712": "Bifurcar desde esta respuesta",
   "72f8e14b1246d224": "Responder a esta respuesta",
@@ -21197,7 +21206,7 @@
   "5d79960ab601b701": "Elegir atajo",
   "2fbd421139ce3c29": "Atrás",
   "c4828c33d09ed09c": "Adelante",
-  "18600b36873c0a35": "Inicio de T3 Code",
+  "1b8d12f1c3904289": ["Inicio de ", ["appName"]],
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -22735,9 +22744,5 @@
   "8a7fde7c3ead39fc": "Guía de revisión lista",
   "6d7f7e9d1c304fbf": "Falló la guía de revisión",
   "3c0251c48f1b09b1": "Abrir guía",
-  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión",
-  "d8f918c9ddc9fd5b": "Longitud del contexto",
-  "f52675279b584efe": "tokens",
-  "6d4b756585b8cd86": "Capacidades",
-  "4bf122c6e5c0af4a": "Configuración del modelo"
+  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión"
 }

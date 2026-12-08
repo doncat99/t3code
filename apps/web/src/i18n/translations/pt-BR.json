@@ -10132,6 +10132,7 @@
   "5e304d3afa0b58f1": "Interrompido por um redirecionamento",
   "a060187e70ab99ff": "Novo modelo",
   "9c02cb24883723b8": "Novo",
+  "3e14dfb27e64b146": "Tamanho do contexto (tokens)",
   "6be60e9733a1cef6": "Remover dos favoritos",
   "3cd02de4e4cc8443": "Adicionar aos favoritos",
   "5c07d8f2e865bc06": "Indisponível",
@@ -10269,6 +10270,10 @@
     ]
   ],
   "95fcf13ff18f4fd5": "O seletor de modelos está desativado",
+  "d8f918c9ddc9fd5b": "Tamanho do contexto",
+  "f52675279b584efe": "tokens",
+  "6d4b756585b8cd86": "Capacidades",
+  "4bf122c6e5c0af4a": "Configuração do modelo",
   "3c51037d13118ac9": [
     "Abra a configuração do provedor para instalar o ",
     ["provider"],
@@ -10878,6 +10883,10 @@
   "dbdefddd97dbdbac": "Mover thread",
   "2eb5dc55455e0d27": "(resposta vazia)",
   "afe99176d9110617": "Criar fork a partir desta resposta",
+  "8bc207307f94f321": "Não foi possível carregar o feedback.",
+  "b3bfc801be71820c": "Resposta útil",
+  "a4b029b55814b88f": "Resposta não útil",
+  "8bc5de03dc01de37": "Não foi possível salvar o feedback.",
   "11fc20f20336b19a": "Responder a esta resposta",
   "f6958f38dc87c712": "Criar fork a partir desta resposta",
   "72f8e14b1246d224": "Responder a esta resposta",
@@ -21225,7 +21234,7 @@
   "5d79960ab601b701": "Escolher atalho",
   "2fbd421139ce3c29": "Voltar",
   "c4828c33d09ed09c": "Avançar",
-  "18600b36873c0a35": "Início do T3 Code",
+  "1b8d12f1c3904289": ["Página inicial de ", ["appName"]],
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -22751,9 +22760,5 @@
   "8a7fde7c3ead39fc": "Guia de revisão pronto",
   "6d7f7e9d1c304fbf": "O guia de revisão falhou",
   "3c0251c48f1b09b1": "Abrir guia",
-  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão",
-  "d8f918c9ddc9fd5b": "Tamanho do contexto",
-  "f52675279b584efe": "tokens",
-  "6d4b756585b8cd86": "Capacidades",
-  "4bf122c6e5c0af4a": "Configuração do modelo"
+  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão"
 }
