@@ -28,6 +28,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Base64 from "effect/encoding/Base64";
 import * as FileSystem from "effect/FileSystem";
+import * as Latch from "effect/Latch";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -799,8 +800,12 @@ export const makeForHost = Effect.fn("desktop.snapShot.makeForHost")(function* (
   });
   const snapshotMutex = yield* Semaphore.make(1);
   const configurationMutex = yield* Semaphore.make(1);
-  const services = yield* Effect.context<never>();
-  const runPromise = Effect.runPromiseWith(services);
+  // Early IPC reads wait for saved shortcut state; later permission dialogs must not block them.
+  const startupReady = yield* Latch.make(true);
+  const context = yield* Effect.context<
+    DesktopEnvironment.DesktopEnvironment | DesktopWindow.DesktopWindow
+  >();
+  const runPromise = Effect.runPromiseWith(context);
   const captureDirectory = path.join(environment.stateDir, "snap-shots");
   const linuxAppId = environment.linuxDesktopEntryName.replace(/\.desktop$/, "");
   const home = yield* HostProcess.HomeDirectory;
@@ -1084,6 +1089,7 @@ export const makeForHost = Effect.fn("desktop.snapShot.makeForHost")(function* (
   const checkShortcut = Effect.fn("desktop.snapShot.checkShortcut")(function* (
     shortcut: SnapShotShortcut,
   ) {
+    yield* startupReady.await;
     const mode = captureMode(environment.platform);
     if (mode === "unavailable") {
       return { available: false, message: "SnapShots are not supported on this platform." };
@@ -1621,7 +1627,8 @@ export const makeForHost = Effect.fn("desktop.snapShot.makeForHost")(function* (
 
   return DesktopSnapShot.of({
     initialize: configurationMutex.withPermits(1)(
-      clientSettings.get.pipe(
+      startupReady.close.pipe(
+        Effect.andThen(clientSettings.get),
         Effect.flatMap((stored) =>
           applySettings(
             Option.getOrElse(stored, () => DEFAULT_CLIENT_SETTINGS),
@@ -1629,6 +1636,7 @@ export const makeForHost = Effect.fn("desktop.snapShot.makeForHost")(function* (
           ),
         ),
         Effect.ignore,
+        Effect.ensuring(startupReady.open),
       ),
     ),
     configure,
@@ -1636,7 +1644,7 @@ export const makeForHost = Effect.fn("desktop.snapShot.makeForHost")(function* (
     setup,
     previewConfig,
     applyConfig,
-    state: Ref.get(stateRef).pipe(
+    state: startupReady.whenOpen(Ref.get(stateRef)).pipe(
       Effect.flatMap((state) =>
         state.mode === "portal"
           ? Effect.tryPromise({
@@ -1743,7 +1751,7 @@ export const makeForHost = Effect.fn("desktop.snapShot.makeForHost")(function* (
     ),
     checkShortcut,
     setShortcutSuppressed,
-    capture,
+    capture: startupReady.whenOpen(capture),
     listPending: fileSystem.readDirectory(captureDirectory).pipe(
       Effect.catchTags({
         PlatformError: (cause) =>

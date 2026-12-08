@@ -141,8 +141,11 @@ import Migration0127 from "./Migrations/127_ScheduledRunPromptIndex.ts";
 import Migration0128 from "./Migrations/128_RunRestartContinuationIndex.ts";
 import Migration0129 from "./Migrations/129_PendingSettleScripts.ts";
 import Migration0130 from "./Migrations/130_CleanMessageSearchIndex.ts";
-import Migration0131 from "./Migrations/131_MessageMaterialPaging.ts";
-import Migration0132 from "./Migrations/132_ImportedTranscriptContentIdentity.ts";
+import Migration0131 from "./Migrations/131_WorkflowRunResultPreviews.ts";
+import Migration0132 from "./Migrations/132_DropCommandReceiptSequenceIndex.ts";
+import Migration0133 from "./Migrations/133_StripStoredToolOutputImageBytes.ts";
+import Migration0134 from "./Migrations/134_MessageMaterialPaging.ts";
+import Migration0135 from "./Migrations/135_ImportedTranscriptContentIdentity.ts";
 
 const migrationEntries = [
   [1, "OrchestrationEvents", Migration0001],
@@ -276,8 +279,11 @@ const migrationEntries = [
   [128, "RunRestartContinuationIndex", Migration0128],
   [129, "PendingSettleScripts", Migration0129],
   [130, "CleanMessageSearchIndex", Migration0130],
-  [131, "MessageMaterialPaging", Migration0131],
-  [132, "ImportedTranscriptContentIdentity", Migration0132],
+  [131, "WorkflowRunResultPreviews", Migration0131],
+  [132, "DropCommandReceiptSequenceIndex", Migration0132],
+  [133, "StripStoredToolOutputImageBytes", Migration0133],
+  [134, "MessageMaterialPaging", Migration0134],
+  [135, "ImportedTranscriptContentIdentity", Migration0135],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
@@ -292,6 +298,14 @@ const makeMigrationLoader = (throughId?: number) =>
   );
 
 const FIRST_V2_MIGRATION_ID = 55;
+const LEGACY_WORKBENCH_MIGRATION_NAMES = new Map<number, string>([
+  [131, "MessageMaterialPaging"],
+  [132, "ImportedTranscriptContentIdentity"],
+]);
+
+function isLegacyWorkbenchMigration(id: number, name: string | undefined): boolean {
+  return LEGACY_WORKBENCH_MIGRATION_NAMES.get(id) === name;
+}
 
 export function skippedV2Migrations(
   recorded: ReadonlyArray<{ readonly id: number; readonly name: string }>,
@@ -307,7 +321,9 @@ export function skippedV2Migrations(
     )
       return [];
     const recordedName = recordedNames.get(id);
-    return recordedName === name ? [] : [`${id}_${name} (recorded: ${recordedName ?? "nothing"})`];
+    return recordedName === name || isLegacyWorkbenchMigration(id, recordedName)
+      ? []
+      : [`${id}_${name} (recorded: ${recordedName ?? "nothing"})`];
   });
 }
 
@@ -324,17 +340,78 @@ const assertV2MigrationsCanRun = Effect.fn("assertV2MigrationsCanRun")(function*
     readonly migration_id: number;
     readonly name: string;
   }>`SELECT migration_id, name FROM effect_sql_migrations`;
+  const recordedNames = new Map(recorded.map((row) => [row.migration_id, row.name]));
+  const legacyTranscript = isLegacyWorkbenchMigration(132, recordedNames.get(132));
+  if (legacyTranscript && !isLegacyWorkbenchMigration(131, recordedNames.get(131))) {
+    return yield* new Migrator.MigrationError({
+      kind: "BadState",
+      message: "This database has an incomplete Workbench migration history.",
+    });
+  }
   const skipped = skippedV2Migrations(
     recorded.map((row) => ({ id: row.migration_id, name: row.name })),
     throughId,
   );
   const latestRecordedId = Math.max(0, ...recorded.map((row) => row.migration_id));
-  if (skipped.length === 0) return;
-  return yield* new Migrator.MigrationError({
-    kind: "BadState",
-    message: `This database's migration history would skip required schema migrations: ${skipped.join(", ")}. The migrator skips every id up to the highest recorded id (${latestRecordedId}), regardless of name. It was probably written by a different build. Start the build that wrote it, or report this migration history so an upgrade path can be added.`,
-  });
+  if (skipped.length > 0) {
+    return yield* new Migrator.MigrationError({
+      kind: "BadState",
+      message: `This database's migration history would skip required schema migrations: ${skipped.join(", ")}. The migrator skips every id up to the highest recorded id (${latestRecordedId}), regardless of name. It was probably written by a different build. Start the build that wrote it, or report this migration history so an upgrade path can be added.`,
+    });
+  }
+  if (isLegacyWorkbenchMigration(131, recordedNames.get(131))) {
+    const columns = yield* sql<{ readonly name: string }>`
+      SELECT name FROM pragma_table_info('orchestration_v2_projection_messages')
+      WHERE name = 'material_project_id'
+    `;
+    const objects = yield* sql<{ readonly name: string }>`
+      SELECT name FROM sqlite_master
+      WHERE type IN ('index', 'trigger')
+        AND name IN (
+          'orchestration_v2_message_material_page_idx',
+          'orchestration_v2_message_material_insert',
+          'orchestration_v2_message_material_thread_update'
+        )
+    `;
+    if (columns.length !== 1 || objects.length !== 3) {
+      return yield* new Migrator.MigrationError({
+        kind: "BadState",
+        message: "This database's Workbench message-material migration is incomplete.",
+      });
+    }
+  }
 });
+
+const reconcileLegacyWorkbenchMigrations = Effect.fn("reconcileLegacyWorkbenchMigrations")(
+  function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const ledger = yield* sql`
+      SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'
+    `;
+    if (ledger.length === 0) return [];
+    const recorded = yield* sql<{ readonly migration_id: number; readonly name: string }>`
+      SELECT migration_id, name FROM effect_sql_migrations
+      WHERE migration_id IN (131, 132)
+    `;
+    const names = new Map(recorded.map((row) => [row.migration_id, row.name]));
+    const hasLegacyMessagePaging = isLegacyWorkbenchMigration(131, names.get(131));
+    const hasLegacyTranscript = isLegacyWorkbenchMigration(132, names.get(132));
+    if (!hasLegacyMessagePaging) return [];
+    return yield* sql.withTransaction(
+      Effect.gen(function* () {
+        const reconciled: Array<readonly [number, string]> = [];
+        // These idempotent schema operations were skipped because the Workbench used the same ids.
+        yield* Migration0131;
+        reconciled.push([131, "WorkflowRunResultPreviews"]);
+        if (hasLegacyTranscript) {
+          yield* Migration0132;
+          reconciled.push([132, "DropCommandReceiptSequenceIndex"]);
+        }
+        return reconciled;
+      }),
+    );
+  },
+);
 
 const latestMigrationId = Math.max(...migrationEntries.map(([id]) => id));
 
@@ -370,11 +447,15 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
   if (hasPending) yield* Effect.log(DATABASE_MIGRATIONS_STARTED_MESSAGE);
   const includesV2 =
     toMigrationInclusive === undefined || toMigrationInclusive >= FIRST_V2_MIGRATION_ID;
-  // The reconcile takes the write lock; CLI startup must not contend with the server for a no-op.
-  const previewMigrations = includesV2 && hasPending ? yield* reconcileV2PreviewMigration() : [];
   if (includesV2) {
     yield* assertV2MigrationsCanRun(toMigrationInclusive);
   }
+  // The reconcile takes the write lock; CLI startup must not contend with the server for a no-op.
+  const previewMigrations = includesV2 && hasPending ? yield* reconcileV2PreviewMigration() : [];
+  const legacyMigrations =
+    includesV2 && hasPending && (toMigrationInclusive === undefined || toMigrationInclusive >= 133)
+      ? yield* reconcileLegacyWorkbenchMigrations()
+      : [];
   const sql = yield* SqlClient.SqlClient;
   const ledger = yield* sql`
     SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'
@@ -392,7 +473,10 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
   );
   // One transaction per migration: an index build on a large database can take minutes, and a
   // restart then resumes after the last finished migration instead of rolling all of them back.
-  const executedMigrations: Array<readonly [id: number, name: string]> = [...previewMigrations];
+  const executedMigrations: Array<readonly [id: number, name: string]> = [
+    ...previewMigrations,
+    ...legacyMigrations,
+  ];
   yield* Effect.gen(function* () {
     for (const [index, [id, name]] of pending.entries()) {
       if (Option.isSome(progress)) {
@@ -425,6 +509,7 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
   const manifestNames = new Map<number, string>(migrationEntries.map(([id, name]) => [id, name]));
   const divergent = recorded.flatMap((row) => {
     const expected = manifestNames.get(row.migration_id);
+    if (isLegacyWorkbenchMigration(row.migration_id, row.name)) return [];
     if (expected === undefined) {
       return [`${row.migration_id}:${row.name} (unknown to this build)`];
     }
