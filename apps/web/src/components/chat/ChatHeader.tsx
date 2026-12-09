@@ -386,7 +386,9 @@ export const ChatHeader = memo(function ChatHeader({
               label={activeThreadTitle}
             >
               <h2 className="min-w-0" dir={textDirection(activeThreadTitle)}>
-                <WorkspaceBreadcrumbText>{activeThreadTitle}</WorkspaceBreadcrumbText>
+                <WorkspaceBreadcrumbText className="relative top-px">
+                  {activeThreadTitle}
+                </WorkspaceBreadcrumbText>
               </h2>
               <ChevronDownIcon
                 aria-hidden
@@ -405,7 +407,9 @@ export const ChatHeader = memo(function ChatHeader({
               }
               label={activeThreadTitle}
             >
-              <WorkspaceBreadcrumbText>{activeThreadTitle}</WorkspaceBreadcrumbText>
+              <WorkspaceBreadcrumbText className="relative top-px">
+                {activeThreadTitle}
+              </WorkspaceBreadcrumbText>
             </SharedTooltipTrigger>
           )}
           {renamingTitle === null && activeThreadLinkOrigin ? (

@@ -1,6 +1,7 @@
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
+import "~/index.css";
 
 const persisted = vi.hoisted(() => ({ title: "" }));
 const openMenu = vi.hoisted(() => vi.fn());
@@ -42,6 +43,47 @@ function header(title: string) {
     </>
   );
 }
+
+it("aligns the project and new-thread breadcrumb labels vertically", async () => {
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  await page.viewport(1280, 800);
+  await using _viewport = {
+    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+  };
+  await using screen = await render(
+    <ChatHeader
+      activeThreadEnvironmentId={EnvironmentId.make("environment")}
+      activeThreadId={ThreadId.make("thread")}
+      activeThreadTitle="New thread"
+      isServerThread={false}
+      activeProject={{
+        id: ProjectId.make("project"),
+        environmentId: EnvironmentId.make("environment"),
+        title: "Default Project",
+        workspaceRoot: "/workspace/project",
+        repositoryIdentity: null,
+        defaultModelSelection: null,
+        scripts: [],
+        createdAt: "2026-07-01T00:00:00.000Z",
+        updatedAt: "2026-07-01T00:00:00.000Z",
+      }}
+      parentThreadLink={null}
+      onOpenThread={() => {}}
+      rightPanelOpen={false}
+      onNewThreadInProject={() => {}}
+    />,
+  );
+
+  const projectLabel = screen.getByText("Default Project").element();
+  const threadLabel = screen.getByText("New thread").element();
+  const textBounds = (element: Element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    return range.getBoundingClientRect();
+  };
+  expect(textBounds(threadLabel).top - textBounds(projectLabel).top).toBeGreaterThanOrEqual(1);
+  expect(textBounds(threadLabel).top - textBounds(projectLabel).top).toBeLessThanOrEqual(2);
+});
 
 it.each(["blur", "Enter"] as const)(
   "preserves a concurrent title update when an untouched rename ends with %s",
