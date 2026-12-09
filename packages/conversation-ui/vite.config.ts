@@ -2,6 +2,7 @@ import tailwindcss from "../../apps/web/node_modules/@tailwindcss/vite/dist/inde
 import react from "../../apps/web/node_modules/@vitejs/plugin-react/dist/index.js";
 import { parse, walk, generate } from "css-tree";
 import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 const path = (value: string) => NodeURL.fileURLToPath(new URL(value, import.meta.url));
 export default {
@@ -54,6 +55,39 @@ export default {
             "utf8",
           ),
         });
+      },
+    },
+    {
+      name: "conversation-share-workbench-assets",
+      generateBundle(_options, bundle) {
+        if (!process.env.T3_WORKBENCH_BUILD) return;
+        const shared = new Set<string>();
+        for (const [name, output] of Object.entries(bundle)) {
+          if (!name.startsWith("assets/") || !name.endsWith(".js")) continue;
+          const source = output.type === "chunk" ? output.code : output.source;
+          const existing = path(`./dist/${name}`);
+          if (!NodeFS.existsSync(existing)) continue;
+          if (Buffer.from(source).equals(NodeFS.readFileSync(existing))) shared.add(name);
+        }
+        for (const [name, output] of Object.entries(bundle)) {
+          if (shared.has(name) || !name.endsWith(".js")) continue;
+          let code =
+            output.type === "chunk" ? output.code : Buffer.from(output.source).toString("utf8");
+          for (const asset of shared) {
+            const oldPath = NodePath.posix.relative(NodePath.posix.dirname(name), asset);
+            const oldUrl = oldPath.startsWith(".") ? oldPath : `./${oldPath}`;
+            const newPath = NodePath.posix.relative(
+              NodePath.posix.dirname(`workbench/${name}`),
+              `dist/${asset}`,
+            );
+            code = code.replaceAll(JSON.stringify(oldUrl), JSON.stringify(newPath));
+            code = code.replaceAll(`'${oldUrl}'`, `'${newPath}'`);
+            code = code.replaceAll(`\`${oldUrl}\``, `\`${newPath}\``);
+          }
+          if (output.type === "chunk") output.code = code;
+          else output.source = code;
+        }
+        for (const name of shared) delete bundle[name];
       },
     },
   ],

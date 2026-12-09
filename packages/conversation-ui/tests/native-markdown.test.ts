@@ -92,7 +92,7 @@ NodeTest.test(
   "native diff workers are self-contained for downstream static asset copying",
   async () => {
     const { readdir, readFile } = await import("node:fs/promises");
-    for (const output of ["dist", "dist-workbench"]) {
+    for (const output of ["dist"]) {
       const root = new URL(`../${output}/assets/`, import.meta.url);
       const files = (await readdir(root)).filter((name) => /^worker-.*\.js$/.test(name));
       NodeAssert.ok(files.length > 0, "native workers must be emitted");
@@ -107,3 +107,20 @@ NodeTest.test(
     }
   },
 );
+
+NodeTest.test("workbench shared modules and workers resolve within the artifact", async () => {
+  const { readdir, readFile, access } = await import("node:fs/promises");
+  const root = new URL("../dist-workbench/", import.meta.url);
+  const files = (await readdir(root)).filter((name) => name.endsWith(".js"));
+  let shared = 0;
+  for (const name of files) {
+    const code = await readFile(new URL(name, root), "utf8");
+    for (const match of code.matchAll(
+      /(?:import\s*\(\s*|from\s*|new URL\s*\(\s*)["'\x60](\.\.\/dist\/assets\/[^"'\x60$]+)["'\x60]/g,
+    )) {
+      shared++;
+      await access(new URL(match[1], root));
+    }
+  }
+  NodeAssert.ok(shared > 0, "workbench must reference shared conversation assets");
+});
