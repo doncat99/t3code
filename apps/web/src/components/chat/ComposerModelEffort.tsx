@@ -380,7 +380,7 @@ function EffortRows(props: { control: ColumnControl; traits: TraitsSelection; lo
 const OPTION_ROW = cn(COLUMN_ROW, "h-auto py-1");
 
 /** An option's name over its current value. */
-function OptionRowText(props: { label: string; value: string }) {
+function OptionRowText(props: { label: ReactNode; value: string }) {
   return (
     <span className="flex min-w-0 flex-1 flex-col">
       <span className="truncate text-muted-foreground text-xs">{props.label}</span>
@@ -441,7 +441,10 @@ function OptionMenuRow(props: {
           />
         }
       >
-        <OptionRowText label={descriptor.label} value={current} />
+        <OptionRowText
+          label={descriptor.id === "verbosity" ? gt`Output text detail level` : descriptor.label}
+          value={current}
+        />
         <ChevronRightIcon
           aria-hidden="true"
           className="-me-1 size-3.5 shrink-0 text-muted-foreground"
@@ -556,13 +559,17 @@ export function ComposerEffortColumn(props: { traits: TraitsSelectionInput | nul
     props.traits && visibility
       ? columnControls(visibility.selectDescriptors, visibility.booleanDescriptors)
       : null;
+  const effortHeading =
+    controls?.effort?.descriptor.role === "reasoning"
+      ? gt`Reasoning intensity`
+      : controls?.effort?.descriptor.label;
   return (
     <>
       {/* Matches the search row's box, so one rule runs across the top of the popup. */}
       <div className="shrink-0 px-3 pt-2.5">
         <div className="flex h-8.25 -translate-y-px items-center gap-2 border-b border-border/70 pb-1.5 text-sm">
           <span className="text-muted-foreground">
-            {controls?.effort?.descriptor.label ??
+            {effortHeading ??
               (controls?.others.length
                 ? gt({ context: "heading for model options" })`Options`
                 : gt({ context: "heading for reasoning effort levels" })`Effort`)}

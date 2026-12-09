@@ -3,6 +3,7 @@ import {
   type ProviderInstanceId,
   type EnvironmentId,
   type ProviderDriverKind,
+  type ModelDetails,
   type ResolvedKeybindingsConfig,
 } from "@t3tools/contracts";
 import { RegistryContext } from "@effect/atom-react";
@@ -35,6 +36,234 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { readWorkbenchHost } from "../../workbenchHost";
 import { BrainIcon, ChevronRightIcon, EyeIcon, PaperclipIcon, WrenchIcon } from "lucide-react";
+
+type ModelPricing = NonNullable<ModelDetails["pricing"]>;
+type ModelPricingUnit = ModelPricing["units"][number];
+
+const PRICING_UNIT_SUFFIXES: Record<ModelPricingUnit["unit"], string> = {
+  image: "/image",
+  megapixel: "/MP",
+  millionCharacters: "/M chars",
+  millionTokens: "/M tokens",
+  second: "/s",
+  video: "/video",
+};
+
+function formatModelPrice(rate: number, currency?: ModelPricing["currency"]): string {
+  return new Intl.NumberFormat("en-US", {
+    currency: currency ?? "USD",
+    currencyDisplay: "narrowSymbol",
+    maximumFractionDigits: rate >= 1 ? 2 : 4,
+    minimumFractionDigits: rate >= 1 ? 2 : 4,
+    style: "currency",
+  }).format(rate);
+}
+
+const PRICING_UNIT_ORDER: Record<ModelPricingUnit["name"], number> = {
+  audioInput: 0,
+  audioInput_cacheRead: 2,
+  audioOutput: 1,
+  imageGeneration: 3,
+  imageInput: 0,
+  imageInput_cacheRead: 2,
+  imageOutput: 1,
+  textInput: 0,
+  textInput_cacheRead: 2,
+  textInput_cacheWrite: 3,
+  textOutput: 1,
+  videoGeneration: 1,
+  videoInput: 0,
+};
+
+function modelPricingGroups(pricing: ModelPricing) {
+  const groups = new Map<string, ModelPricingUnit[]>();
+  for (const unit of pricing.units) {
+    const group = unit.name.startsWith("text")
+      ? "Text"
+      : unit.name.startsWith("image")
+        ? "Image"
+        : unit.name.startsWith("audio")
+          ? "Audio"
+          : "Video";
+    const units = groups.get(group) ?? [];
+    units.push(unit);
+    groups.set(group, units);
+  }
+  for (const units of groups.values()) {
+    units.sort((left, right) => PRICING_UNIT_ORDER[left.name] - PRICING_UNIT_ORDER[right.name]);
+  }
+  return ["Text", "Image", "Audio", "Video"]
+    .filter((group) => groups.has(group))
+    .map((group) => ({ group, units: groups.get(group)! }));
+}
+
+function ModelPricingUnitLabel(props: { name: ModelPricingUnit["name"] }) {
+  switch (props.name) {
+    case "audioInput":
+      return <T>Audio input</T>;
+    case "audioInput_cacheRead":
+      return <T>Cached audio input</T>;
+    case "audioOutput":
+      return <T>Audio output</T>;
+    case "imageGeneration":
+      return <T>Image generation</T>;
+    case "imageInput":
+      return <T>Image input</T>;
+    case "imageInput_cacheRead":
+      return <T>Cached image input</T>;
+    case "imageOutput":
+      return <T>Image output</T>;
+    case "textInput":
+      return <T>Input</T>;
+    case "textInput_cacheRead":
+      return <T>Cached input</T>;
+    case "textInput_cacheWrite":
+      return <T>Cache write</T>;
+    case "textOutput":
+      return <T>Output</T>;
+    case "videoGeneration":
+      return <T>Video generation</T>;
+    case "videoInput":
+      return <T>Video input</T>;
+  }
+}
+
+function ModelPricingGroupLabel(props: { group: string }) {
+  switch (props.group) {
+    case "Text":
+      return <T>Text</T>;
+    case "Image":
+      return <T>Image</T>;
+    case "Audio":
+      return <T>Audio</T>;
+    default:
+      return <T>Video</T>;
+  }
+}
+
+function ModelPricingUnitValue(props: {
+  currency?: ModelPricing["currency"];
+  unit: ModelPricingUnit;
+}) {
+  const { unit, currency } = props;
+  const suffix = PRICING_UNIT_SUFFIXES[unit.unit];
+  if (unit.strategy === "free") return <T>Free</T>;
+  if (unit.strategy === "fixed") {
+    return (
+      <span className="inline-flex items-center gap-1">
+        {typeof unit.originalRate === "number" && unit.originalRate > unit.rate ? (
+          <del className="text-muted-foreground">
+            {formatModelPrice(unit.originalRate, currency)}
+          </del>
+        ) : null}
+        <span>
+          {formatModelPrice(unit.rate, currency)}
+          {suffix}
+        </span>
+      </span>
+    );
+  }
+  if (unit.strategy === "tiered") {
+    return (
+      <span className="grid justify-items-end gap-0.5">
+        {unit.tiers.map((tier, index) => {
+          const previous = unit.tiers[index - 1];
+          const bound =
+            tier.upTo === "infinity"
+              ? previous && previous.upTo !== "infinity"
+                ? `>${new Intl.NumberFormat().format(previous.upTo)}`
+                : ""
+              : `<=${new Intl.NumberFormat().format(tier.upTo)}`;
+          return (
+            <span key={`${tier.upTo}:${tier.rate}`}>
+              {bound ? <span className="me-1 text-muted-foreground">{bound}</span> : null}
+              {formatModelPrice(tier.rate, currency)}
+              {suffix}
+            </span>
+          );
+        })}
+      </span>
+    );
+  }
+  return (
+    <span className="grid justify-items-end gap-0.5">
+      {unit.lookup.pricingParams.length ? (
+        <span className="text-muted-foreground">
+          <T>By</T> {unit.lookup.pricingParams.join(", ")}
+        </span>
+      ) : null}
+      {Object.entries(unit.lookup.prices)
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([key, rate]) => (
+          <span key={key}>
+            <span className="me-1 text-muted-foreground">{key}</span>
+            {formatModelPrice(rate, currency)}
+            {suffix}
+          </span>
+        ))}
+    </span>
+  );
+}
+
+function ModelPricingDetails(props: { pricing: ModelPricing }) {
+  const groups = modelPricingGroups(props.pricing);
+  const rowClassName = "flex items-center justify-between gap-3 px-2 py-1 text-xs";
+  return (
+    <details open className="group/pricing px-5 pb-3 text-sm" data-model-pricing>
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+        <span aria-hidden="true" className="h-3.5 w-0.5 rounded-full bg-warning" />
+        <T>Pricing</T>
+        <span className="ms-auto text-xs">
+          <T>{groups.reduce((count, group) => count + group.units.length, 0)} rates</T>
+        </span>
+        <ChevronRightIcon aria-hidden="true" className="size-3.5 group-open/pricing:rotate-90" />
+      </summary>
+      <div className="space-y-1">
+        {groups.map(({ group, units }) => (
+          <section key={group}>
+            {groups.length > 1 ? (
+              <h3 className="px-2 py-1 text-xs font-medium text-muted-foreground">
+                <ModelPricingGroupLabel group={group} />
+              </h3>
+            ) : null}
+            {units.map((unit) => (
+              <div className={rowClassName} key={unit.name}>
+                <span>
+                  <ModelPricingUnitLabel name={unit.name} />
+                </span>
+                <span className="shrink-0 font-medium">
+                  <ModelPricingUnitValue currency={props.pricing.currency} unit={unit} />
+                </span>
+              </div>
+            ))}
+          </section>
+        ))}
+        {typeof props.pricing.approximatePricePerImage === "number" ? (
+          <div className={rowClassName}>
+            <span>
+              <T>Approximate image price</T>
+            </span>
+            <span className="shrink-0 font-medium">
+              {formatModelPrice(props.pricing.approximatePricePerImage, props.pricing.currency)}
+              /image
+            </span>
+          </div>
+        ) : null}
+        {typeof props.pricing.approximatePricePerVideo === "number" ? (
+          <div className={rowClassName}>
+            <span>
+              <T>Approximate video price</T>
+            </span>
+            <span className="shrink-0 font-medium">
+              {formatModelPrice(props.pricing.approximatePricePerVideo, props.pricing.currency)}
+              /video
+            </span>
+          </div>
+        ) : null}
+      </div>
+    </details>
+  );
+}
 
 /** Holds the page still behind the open picker; its lifetime is the popup element's. */
 function lockBackgroundScroll(popup: HTMLElement | null) {
@@ -495,10 +724,10 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       >
         {props.effortColumn ? (
           <DockedPickerContext value={{ modelLabel: triggerTitle }}>
-            <div className="flex max-h-(--available-height) flex-col">
+            <div className="flex min-h-0 max-h-(--available-height) flex-col overflow-hidden">
               {/* One fixed height, so a model with more options never resizes the popup. Short
                   windows shrink it and keep the footer. */}
-              <div className="flex h-86.5 min-h-0 max-sm:h-auto max-sm:flex-col">
+              <div className="flex h-86.5 min-h-0 flex-1 overflow-hidden max-sm:h-auto max-sm:flex-none max-sm:flex-col max-sm:overflow-y-auto">
                 {picker}
                 <div
                   data-model-picker-effort
@@ -523,7 +752,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                             <T>Context Length</T>
                           </span>
                           <span className="font-medium">
-                            {Intl.NumberFormat(undefined, {
+                            {new Intl.NumberFormat(undefined, {
                               notation: "compact",
                               maximumFractionDigits: 2,
                             }).format(selectedModel.details.contextWindowTokens)}{" "}
@@ -570,6 +799,9 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                       ) : null}
                     </div>
                   ) : null}
+                  {selectedModel?.details?.pricing ? (
+                    <ModelPricingDetails pricing={selectedModel.details.pricing} />
+                  ) : null}
                   <details className="group/config px-5 pb-3 text-sm" data-model-config>
                     <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
                       <span aria-hidden="true" className="h-3.5 w-0.5 rounded-full bg-success" />
@@ -583,7 +815,9 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                   </details>
                 </div>
               </div>
-              {props.footer}
+              <div className="shrink-0" data-model-picker-footer>
+                {props.footer}
+              </div>
             </div>
           </DockedPickerContext>
         ) : (

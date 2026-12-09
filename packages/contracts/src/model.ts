@@ -116,8 +116,76 @@ export const ModelCapabilityProfiles = Schema.Record(
 );
 export type ModelCapabilityProfiles = typeof ModelCapabilityProfiles.Type;
 
+const ModelPricingUnitName = Schema.Literals([
+  "audioInput",
+  "audioInput_cacheRead",
+  "audioOutput",
+  "imageGeneration",
+  "imageInput",
+  "imageInput_cacheRead",
+  "imageOutput",
+  "textInput",
+  "textInput_cacheRead",
+  "textInput_cacheWrite",
+  "textOutput",
+  "videoGeneration",
+  "videoInput",
+]);
+
+const ModelPricingUnitType = Schema.Literals([
+  "image",
+  "megapixel",
+  "millionCharacters",
+  "millionTokens",
+  "second",
+  "video",
+]);
+
+const ModelPricingUnit = Schema.Union([
+  Schema.Struct({
+    name: ModelPricingUnitName,
+    originalRate: Schema.optional(Schema.Number),
+    rate: Schema.Number,
+    strategy: Schema.Literal("fixed"),
+    unit: ModelPricingUnitType,
+  }),
+  Schema.Struct({
+    name: ModelPricingUnitName,
+    strategy: Schema.Literal("free"),
+    unit: ModelPricingUnitType,
+  }),
+  Schema.Struct({
+    lookup: Schema.Struct({
+      prices: Schema.Record(Schema.String, Schema.Number),
+      pricingParams: Schema.NonEmptyArray(Schema.String),
+    }),
+    name: ModelPricingUnitName,
+    strategy: Schema.Literal("lookup"),
+    unit: ModelPricingUnitType,
+  }),
+  Schema.Struct({
+    name: ModelPricingUnitName,
+    strategy: Schema.Literal("tiered"),
+    tiers: Schema.NonEmptyArray(
+      Schema.Struct({
+        rate: Schema.Number,
+        upTo: Schema.Union([Schema.Number, Schema.Literal("infinity")]),
+      }),
+    ),
+    unit: ModelPricingUnitType,
+  }),
+]);
+
+const ModelPricing = Schema.Struct({
+  approximatePricePerImage: Schema.optional(Schema.Number),
+  approximatePricePerVideo: Schema.optional(Schema.Number),
+  currency: Schema.optional(Schema.Literals(["CNY", "USD"])),
+  units: Schema.Array(ModelPricingUnit),
+});
+
 /** Factual model-bank metadata; omitted fields mean unknown, not unsupported. */
 export const ModelDetails = Schema.Struct({
+  pricing: Schema.optional(ModelPricing),
   contextWindowTokens: Schema.optional(Schema.Number),
   description: Schema.optional(Schema.String),
   abilities: Schema.optional(Schema.Array(Schema.String)),

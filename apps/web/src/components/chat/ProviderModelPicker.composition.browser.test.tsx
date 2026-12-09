@@ -113,6 +113,61 @@ function HostedPicker({ showDetails = false }: { showDetails?: boolean }) {
                   abilities: ["vision", "toolUse"],
                   reasoningLevels: ["none", "max"],
                   verbosityLevels: ["low", "high"],
+                  pricing: {
+                    currency: "USD",
+                    units: [
+                      {
+                        name: "textInput",
+                        originalRate: 3,
+                        rate: 2.5,
+                        strategy: "fixed",
+                        unit: "millionTokens",
+                      },
+                      {
+                        name: "textOutput",
+                        strategy: "tiered",
+                        tiers: [
+                          { rate: 10, upTo: 271_999 },
+                          { rate: 15, upTo: "infinity" },
+                        ],
+                        unit: "millionTokens",
+                      },
+                      {
+                        name: "imageInput",
+                        strategy: "lookup",
+                        lookup: {
+                          pricingParams: ["resolution"],
+                          prices: { high: 0.04, low: 0.02 },
+                        },
+                        unit: "image",
+                      },
+                      { name: "audioInput", rate: 1, strategy: "fixed", unit: "millionTokens" },
+                      {
+                        name: "audioInput_cacheRead",
+                        rate: 2,
+                        strategy: "fixed",
+                        unit: "millionTokens",
+                      },
+                      { name: "audioOutput", rate: 3, strategy: "fixed", unit: "millionTokens" },
+                      { name: "imageGeneration", rate: 4, strategy: "fixed", unit: "image" },
+                      { name: "imageInput_cacheRead", rate: 5, strategy: "fixed", unit: "image" },
+                      { name: "imageOutput", rate: 6, strategy: "fixed", unit: "image" },
+                      {
+                        name: "textInput_cacheRead",
+                        rate: 7,
+                        strategy: "fixed",
+                        unit: "millionTokens",
+                      },
+                      {
+                        name: "textInput_cacheWrite",
+                        rate: 8,
+                        strategy: "fixed",
+                        unit: "millionTokens",
+                      },
+                      { name: "videoGeneration", rate: 9, strategy: "fixed", unit: "video" },
+                      { name: "videoInput", rate: 10, strategy: "fixed", unit: "video" },
+                    ],
+                  },
                 },
               },
             ],
@@ -122,6 +177,7 @@ function HostedPicker({ showDetails = false }: { showDetails?: boolean }) {
       }
       triggerAriaLabel="Choose hosted model"
       {...(showDetails ? { effortColumn: <div>Native model controls</div> } : {})}
+      {...(showDetails ? { footer: <div>Permission status</div> } : {})}
       onInstanceModelChange={() => {}}
     />
   );
@@ -134,13 +190,45 @@ it("shows model details as rows and keeps native configuration in its own disclo
   await expect.element(page.getByText("Factual model description")).toBeVisible();
   await expect.element(page.getByText("Context Length", { exact: true })).toBeVisible();
   await expect.element(page.getByText("Abilities", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("Pricing", { exact: false })).toBeVisible();
+  await expect.element(page.getByText("$3.00", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("$2.50/M tokens", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("<=271,999", { exact: true })).toBeVisible();
+  await expect.element(page.getByText(">271,999", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("resolution", { exact: false })).toBeVisible();
+  await expect.element(page.getByText("high", { exact: false })).toBeVisible();
   await expect.element(page.getByText("Reasoning intensity")).not.toBeInTheDocument();
   await expect.element(page.getByText("Native model controls")).not.toBeVisible();
+  const detailsColumn = _screen.container.ownerDocument.querySelector<HTMLElement>(
+    "[data-model-picker-effort]",
+  );
+  detailsColumn!.scrollTop = detailsColumn!.scrollHeight;
   await page.getByText("Model Config", { exact: true }).click();
   await expect.element(page.getByText("Native model controls")).toBeVisible();
   await page.getByText("Model Config", { exact: true }).click();
   await expect.element(page.getByText("Native model controls")).not.toBeVisible();
   await expect.element(page.getByText("vision", { exact: true })).toBeInTheDocument();
+});
+
+it("keeps the details column scrollable while the picker footer stays visible", async () => {
+  await using screen = await render(<HostedPicker showDetails />);
+  await page.getByRole("button", { name: "Choose hosted model" }).click();
+
+  const popup = screen.container.ownerDocument.querySelector<HTMLElement>(
+    "[data-model-picker-effort]",
+  );
+  const footer = screen.container.ownerDocument.querySelector<HTMLElement>(
+    "[data-model-picker-footer]",
+  );
+  expect(popup).not.toBeNull();
+  expect(footer).not.toBeNull();
+  expect(getComputedStyle(popup!).overflowY).toBe("auto");
+  expect(popup!.scrollHeight).toBeGreaterThan(popup!.clientHeight);
+  expect(getComputedStyle(footer!).flexShrink).toBe("0");
+  const footerBounds = footer!.getBoundingClientRect();
+  popup!.scrollTop = popup!.scrollHeight;
+  expect(popup!.scrollTop).toBeGreaterThan(0);
+  expect(footer!.getBoundingClientRect().top).toBe(footerBounds.top);
 });
 
 it("keeps composition keys out of model selection and dismissal", async () => {
