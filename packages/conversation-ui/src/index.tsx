@@ -1,6 +1,9 @@
 import type { CSSProperties, HTMLAttributes, ReactNode } from "react";
 import "./style.css";
-import { ComposerSurface } from "../../../apps/web/src/components/chat/ComposerSurface";
+import {
+  ComposerSurface,
+  composerMainSurfaceClassName,
+} from "../../../apps/web/src/components/chat/ComposerSurface";
 export { ComposerSurface };
 export { NativeChatMarkdown } from "./NativeChatMarkdown";
 export type { NativeChatMarkdownProps, NativeMarkdownComponents } from "./NativeChatMarkdown";
@@ -95,7 +98,9 @@ export function ConversationComposer({
       data-t3-conversation-composer="true"
     >
       <ComposerSurface.Host>
-        <ComposerSurface.Main>{children}</ComposerSurface.Main>
+        <div data-chat-composer-main-surface="true" className={composerMainSurfaceClassName()}>
+          {children}
+        </div>
       </ComposerSurface.Host>
     </ComposerSurface.Shell>
   );
