@@ -157,23 +157,25 @@ export function AppearanceSettingsPanel() {
 
   return (
     <SettingsPageContainer>
-      <SettingsSection id="appearance" title={gt`Colors & themes`} variant="plain" hideTitle>
-        <div id={searchableSetting("theme").id}>
-          <ThemeLibrary
-            appearanceMode={appearanceMode}
-            customThemes={customThemes}
-            initialAppearance={resolvedTheme}
-            refreshTheme={refreshTheme}
-            isImportOpen={isImportThemeOpen}
-            setAppearanceMode={setAppearanceMode}
-            setTheme={setTheme}
-            setThemeHalf={setThemeHalf}
-            theme={theme}
-            themeHalves={themeHalves}
-            onImportOpenChange={setIsImportThemeOpen}
-          />
-        </div>
-      </SettingsSection>
+      {!import.meta.env.T3_CONVERSATION_EMBEDDED ? (
+        <SettingsSection id="appearance" title={gt`Colors & themes`} variant="plain" hideTitle>
+          <div id={searchableSetting("theme").id}>
+            <ThemeLibrary
+              appearanceMode={appearanceMode}
+              customThemes={customThemes}
+              initialAppearance={resolvedTheme}
+              refreshTheme={refreshTheme}
+              isImportOpen={isImportThemeOpen}
+              setAppearanceMode={setAppearanceMode}
+              setTheme={setTheme}
+              setThemeHalf={setThemeHalf}
+              theme={theme}
+              themeHalves={themeHalves}
+              onImportOpenChange={setIsImportThemeOpen}
+            />
+          </div>
+        </SettingsSection>
+      ) : null}
 
       <SettingsSection id="appearance-interface" title={gt`Interface`}>
         <SettingsRow

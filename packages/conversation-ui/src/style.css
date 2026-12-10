@@ -5,6 +5,71 @@
 @theme {
   --shadow-composer: 0 2px 8px rgb(0 0 0 / 8%);
 }
+/* The embedded workbench uses OntoScience's resolved palette. Keep these
+   overrides on the workbench root so portals and Tailwind semantic colors use
+   the same host colors as the conversation surface. */
+.t3-native-workbench.t3-native-workbench {
+  --background: var(--app-theme-canvas, #fff);
+  --foreground: var(--app-theme-text, #18181b);
+  --card: var(--app-theme-surface, #fff);
+  --card-foreground: var(--app-theme-text, #18181b);
+  --popover: var(--app-theme-surface-overlay, #fff);
+  --popover-foreground: var(--app-theme-text, #18181b);
+  --surface-raised: var(--app-theme-surface-raised, #f4f4f5);
+  --app-chrome-background: var(--app-theme-chrome, #fafafa);
+  --toolbar-background: var(--app-theme-toolbar, #fafafa);
+  --toolbar-foreground: var(--app-theme-toolbar-foreground, #18181b);
+  --toolbar-border: var(--app-theme-toolbar-border, #e4e4e7);
+  --primary: var(--app-theme-message-action, #4f46e5);
+  --primary-foreground: var(--app-theme-message-action-foreground, #fff);
+  --secondary: var(--app-theme-secondary, #f4f4f5);
+  --secondary-foreground: var(--app-theme-secondary-foreground, #27272a);
+  --muted: var(--app-theme-muted, #f4f4f5);
+  --muted-foreground: var(--app-theme-muted-foreground, #71717a);
+  --placeholder: var(--app-theme-placeholder, #71717a);
+  --secondary-label: var(--app-theme-secondary-label, #71717a);
+  --icon-muted: var(--app-theme-icon-muted, #71717a);
+  --accent: var(--app-theme-accent-surface, #f4f4f5);
+  --accent-foreground: var(--app-theme-accent-surface-foreground, #27272a);
+  --border: var(--app-theme-border, #e4e4e7);
+  --input: var(--app-theme-input, #d4d4d8);
+  --ring: var(--app-theme-focus, #4f46e5);
+  --error: var(--app-theme-error, #ef4444);
+  --error-foreground: var(--app-theme-error-foreground, #b91c1c);
+  --error-surface: var(--app-theme-error-surface, rgb(239 68 68 / 8%));
+  --destructive: var(--app-theme-error, #ef4444);
+  --destructive-foreground: var(--app-theme-error-foreground, #b91c1c);
+  --warning: var(--app-theme-warning, #f59e0b);
+  --warning-foreground: var(--app-theme-warning-foreground, #b45309);
+  --warning-surface: var(--app-theme-warning-surface, rgb(245 158 11 / 8%));
+  --update: var(--app-theme-update, #4f46e5);
+  --update-foreground: var(--app-theme-update-foreground, #4f46e5);
+  --sidebar: var(--app-theme-sidebar, #fafafa);
+  --sidebar-foreground: var(--app-theme-sidebar-foreground, #18181b);
+  --sidebar-muted-foreground: var(--app-theme-sidebar-muted-foreground, #71717a);
+  --sidebar-border: var(--app-theme-sidebar-border, #e4e4e7);
+  --sidebar-control-surface: var(--app-theme-sidebar-control-surface, #f4f4f5);
+  --sidebar-row-hover: var(--app-theme-sidebar-row-hover, #fafafa);
+  --sidebar-row-active: var(--app-theme-sidebar-row-active, #fff);
+  --sidebar-row-selected: var(--app-theme-sidebar-row-selected, #fff);
+  --message: var(--app-theme-message-surface, #f4f4f5);
+  --message-surface: var(--app-theme-message-surface, #f4f4f5);
+  --message-foreground: var(--app-theme-message-foreground, #18181b);
+  --message-action: var(--app-theme-message-action, #4f46e5);
+  --message-action-foreground: var(--app-theme-message-action-foreground, #fff);
+  --code-background: var(--app-theme-code-background, #f4f4f5);
+  --code-foreground: var(--app-theme-code-foreground, #18181b);
+  --contrast-input: var(--app-theme-input, #d4d4d8);
+  --contrast-foreground: var(--app-theme-text, #18181b);
+  --contrast-muted-foreground: var(--app-theme-muted-foreground, #71717a);
+  --contrast-border: var(--app-theme-border, #e4e4e7);
+}
+.t3-native-workbench {
+  color-scheme: light;
+}
+.t3-native-workbench.dark {
+  color-scheme: dark;
+}
 /* T3-native conversation presentation tokens; hosts map these to their design system. */
 .t3-conversation-surface {
   --t3-conversation-content-width: 52rem;
