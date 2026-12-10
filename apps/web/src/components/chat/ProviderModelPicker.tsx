@@ -7,7 +7,7 @@ import {
   type ResolvedKeybindingsConfig,
 } from "@t3tools/contracts";
 import { RegistryContext } from "@effect/atom-react";
-import { T, useGT, plural, part } from "gt-react";
+import { T, Var, useGT, plural, part } from "gt-react";
 import {
   createContext,
   memo,
@@ -214,7 +214,9 @@ function ModelPricingDetails(props: { pricing: ModelPricing }) {
         <span aria-hidden="true" className="h-3.5 w-0.5 rounded-full bg-warning" />
         <T>Pricing</T>
         <span className="ms-auto text-xs">
-          <T>{groups.reduce((count, group) => count + group.units.length, 0)} rates</T>
+          <T>
+            <Var>{groups.reduce((count, group) => count + group.units.length, 0)}</Var> rates
+          </T>
         </span>
         <ChevronRightIcon aria-hidden="true" className="size-3.5 group-open/pricing:rotate-90" />
       </summary>
