@@ -171,16 +171,11 @@ export default {
   worker: {
     format: "es",
     plugins: () => {
-      let isDiffWorker = false;
       return [
         {
-          name: "conversation-self-contained-diff-worker",
-          options(options) {
-            const input = JSON.stringify(options.input);
-            isDiffWorker = input.includes("@pierre/diffs") || input.includes("@pierre+diffs");
-          },
+          name: "conversation-self-contained-workers",
           outputOptions(options) {
-            if (isDiffWorker) return { ...options, codeSplitting: false };
+            return { ...options, codeSplitting: false };
           },
         },
       ];
