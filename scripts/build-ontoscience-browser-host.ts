@@ -6,6 +6,7 @@ import { Rolldown } from "vite-plus/pack";
 import { isDesktopRuntimeExternalDependency } from "./lib/desktop-external-packages.ts";
 const root = NodePath.resolve(import.meta.dirname, "..");
 const out = NodePath.resolve(root, "apps/desktop/dist-browser-host");
+await NodeFSP.rm(out, { recursive: true, force: true });
 await NodeFSP.mkdir(out, { recursive: true });
 const bundle = await Rolldown.rolldown({
   input: NodePath.resolve(root, "apps/desktop/src/ontoscienceBrowserHost.ts"),
@@ -17,7 +18,7 @@ try {
   await bundle.write({
     file: NodePath.resolve(out, "ontoscienceBrowserHost.cjs"),
     format: "cjs",
-    sourcemap: true,
+    sourcemap: false,
     codeSplitting: false,
   });
 } finally {
@@ -25,6 +26,7 @@ try {
 }
 
 const clientOut = NodePath.resolve(root, "apps/desktop/dist-browser-client");
+await NodeFSP.rm(clientOut, { recursive: true, force: true });
 await NodeFSP.mkdir(clientOut, { recursive: true });
 const device = await Rolldown.rolldown({
   input: NodePath.resolve(root, "packages/client-runtime/src/device/stream.ts"),
@@ -34,7 +36,7 @@ try {
   await device.write({
     file: NodePath.resolve(clientOut, "deviceStream.js"),
     format: "es",
-    sourcemap: true,
+    sourcemap: false,
     codeSplitting: false,
   });
 } finally {

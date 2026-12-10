@@ -6,6 +6,7 @@ import { Rolldown } from "vite-plus/pack";
 import { isDesktopRuntimeExternalDependency } from "./lib/desktop-external-packages.ts";
 const root = NodePath.resolve(import.meta.dirname, "..");
 const out = NodePath.resolve(root, "apps/desktop/dist-snapshot-host");
+await NodeFSP.rm(out, { recursive: true, force: true });
 for (const [input, output] of [
   ["ontoscienceSnapShotHost.ts", "ontoscienceSnapShotHost.cjs"],
   ["snapShot/GlobalShiftShortcutWorker.ts", "snapShot/GlobalShiftShortcutWorker.cjs"],
@@ -23,7 +24,7 @@ for (const [input, output] of [
     await bundle.write({
       file: NodePath.resolve(out, output),
       format: "cjs",
-      sourcemap: true,
+      sourcemap: false,
       codeSplitting: false,
     });
   } finally {
