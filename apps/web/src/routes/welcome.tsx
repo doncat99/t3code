@@ -20,8 +20,11 @@ export const Route = createFileRoute("/welcome")({
     }
   },
   // `setup` names an agent to start setting up, as a chat banner's Set up button asks.
-  validateSearch: (raw: Record<string, unknown>): { setup?: ProviderInstanceId | undefined } => ({
+  validateSearch: (
+    raw: Record<string, unknown>,
+  ): { setup?: ProviderInstanceId | undefined; setupOnly?: true | undefined } => ({
     setup: Option.getOrUndefined(decodeProviderInstanceId(raw.setup)),
+    setupOnly: raw.setupOnly === true || raw.setupOnly === "true" ? true : undefined,
   }),
   component: WelcomeRouteView,
 });
@@ -29,7 +32,7 @@ export const Route = createFileRoute("/welcome")({
 function WelcomeRouteView() {
   const navigate = useNavigate();
   const hash = useLocation({ select: (location) => location.hash });
-  const { setup: setupInstanceId } = Route.useSearch();
+  const { setup: setupInstanceId, setupOnly } = Route.useSearch();
   const reviewProjects = hash.startsWith("projects:");
   const resumeAgents = hash.startsWith("agents:");
   // Sign-in and project import shortcuts carry the computer they were opened for.
@@ -62,6 +65,7 @@ function WelcomeRouteView() {
       key={environmentId}
       environmentId={environmentId}
       reviewProjects={reviewProjects}
+      setupOnly={setupOnly}
       setupInstanceId={setupForEnvironment}
       onDone={async (projectRef) => {
         setDismissed(true);

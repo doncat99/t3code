@@ -296,10 +296,10 @@ function signInsStartWith(interactions: Record<string, Partial<ProviderAuthState
   );
 }
 
-async function mountWelcome() {
+async function mountWelcome(setupOnly = false) {
   return render(
     <RegistryContext.Provider value={appAtomRegistry}>
-      <WelcomePage environmentId={primaryId} onDone={() => {}} />
+      <WelcomePage environmentId={primaryId} onDone={() => {}} setupOnly={setupOnly} />
     </RegistryContext.Provider>,
   );
 }
@@ -327,19 +327,19 @@ const codexDeviceCode: Partial<ProviderAuthState> = {
   },
 };
 
-it("starts with three closed rows, then installs every agent at once and opens the first", async () => {
+it.each([false, true])("installs every native agent (setupOnly=%s)", async (setupOnly) => {
   setup([
     agent("antigravity", "Antigravity", notInstalled),
     agent("codex", "Codex", notInstalled),
     agent("claudeAgent", "Claude Code", notInstalled),
   ]);
-  await using _screen = await mountWelcome();
+  await using _screen = await mountWelcome(setupOnly);
 
   expect(pageText()).toContain("Set up your agents. Install, sign in, paste a code.");
   const names = [...document.querySelectorAll("span.font-medium")].map((node) => node.textContent);
   expect(names.slice(0, 3)).toEqual(["Claude Code", "Codex", "Antigravity"]);
   // Projects wait for an agent.
-  expect(pageText()).toContain("Projects · after your first agent is ready");
+  expect(pageText().includes("Projects · after your first agent is ready")).toBe(!setupOnly);
   expect(pageText()).not.toContain("Bring in your projects");
   expect(state.startProviderInstall).not.toHaveBeenCalled();
 

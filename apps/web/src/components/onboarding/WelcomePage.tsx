@@ -143,11 +143,13 @@ export function WelcomePage({
   environmentId,
   onDone,
   reviewProjects = false,
+  setupOnly = false,
   setupInstanceId,
 }: {
   readonly environmentId: EnvironmentId;
   readonly onDone: (projectRef?: ScopedProjectRef) => void | Promise<void>;
   readonly reviewProjects?: boolean;
+  readonly setupOnly?: boolean;
   // An agent to start setting up on arrival, such as from a chat banner's Set up button.
   readonly setupInstanceId?: ProviderInstanceId | undefined;
 }) {
@@ -178,7 +180,7 @@ export function WelcomePage({
   );
   // Agent history is read only after the user asks: a saved selection or the Settings import shortcut.
   const [scanRequested, setScanRequested] = useState(
-    () => storedSelection !== null || reviewProjects,
+    () => !setupOnly && (storedSelection !== null || reviewProjects),
   );
   const scans = useProjectScans(scanRequested ? [environmentId] : []);
   // The page keeps its own copy, so a failed write (a full quota) cannot undo a choice.
@@ -303,11 +305,15 @@ export function WelcomePage({
     <SidebarInset
       {...workspaceAreaProps("home", 1, gt`Welcome`)}
       role="main"
-      className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
+      className={
+        setupOnly
+          ? "h-full min-h-0 overflow-hidden overscroll-y-none"
+          : "h-dvh min-h-0 overflow-hidden overscroll-y-none"
+      }
     >
       <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
         {/* The desktop window only moves where CSS opts in, so keep a titlebar strip. */}
-        {isElectron ? <WorkspacePageHeader electron /> : null}
+        {isElectron && !setupOnly ? <WorkspacePageHeader electron /> : null}
         <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both">
           <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-6 pt-12 pb-8 sm:pt-20">
             <AgentsSection
@@ -317,7 +323,7 @@ export function WelcomePage({
               setupInstanceId={setupInstanceId}
               onImportSourceEnabled={() => scans[0]?.refresh()}
             />
-            {projectsOpen ? (
+            {!setupOnly && projectsOpen ? (
               <div id={`projects:${environmentId}`}>
                 {scanRequested ? (
                   <ProjectsSection
@@ -336,41 +342,45 @@ export function WelcomePage({
                 )}
               </div>
             ) : null}
-            {projectsOpen && showPhone ? <PhoneSection environmentId={environmentId} /> : null}
-            <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
-              {projectsOpen ? (
-                <span />
-              ) : (
-                <span className="text-sm text-muted-foreground/60">
-                  {gt`Projects · after your first agent is ready`}
-                </span>
-              )}
-              <div className="flex items-center gap-3">
-                {agentReady ? null : (
-                  <InlineButton tone="muted" disabled={isImporting} onClick={start}>
-                    <T>Start without an agent</T>
-                  </InlineButton>
+            {!setupOnly && projectsOpen && showPhone ? (
+              <PhoneSection environmentId={environmentId} />
+            ) : null}
+            {!setupOnly ? (
+              <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+                {projectsOpen ? (
+                  <span />
+                ) : (
+                  <span className="text-sm text-muted-foreground/60">
+                    {gt`Projects · after your first agent is ready`}
+                  </span>
                 )}
-                <Button disabled={!agentReady || isImporting} onClick={start}>
-                  {isImporting
-                    ? selected.length > 0
-                      ? gt`Importing…`
-                      : gt`Starting…`
-                    : newCount > 0
-                      ? gt`${plural(
-                          { count: newCount },
-                          {
-                            one: part`Import ${{ count: newCount }} project and start`,
-                            other: part`Import ${{ count: newCount }} projects and start`,
-                          },
-                        )}`
-                      : selected.length > 0
-                        ? gt`Import threads and start`
-                        : gt({ context: "verb, finishes setup" })`Start`}
-                </Button>
+                <div className="flex items-center gap-3">
+                  {agentReady ? null : (
+                    <InlineButton tone="muted" disabled={isImporting} onClick={start}>
+                      <T>Start without an agent</T>
+                    </InlineButton>
+                  )}
+                  <Button disabled={!agentReady || isImporting} onClick={start}>
+                    {isImporting
+                      ? selected.length > 0
+                        ? gt`Importing…`
+                        : gt`Starting…`
+                      : newCount > 0
+                        ? gt`${plural(
+                            { count: newCount },
+                            {
+                              one: part`Import ${{ count: newCount }} project and start`,
+                              other: part`Import ${{ count: newCount }} projects and start`,
+                            },
+                          )}`
+                        : selected.length > 0
+                          ? gt`Import threads and start`
+                          : gt({ context: "verb, finishes setup" })`Start`}
+                  </Button>
+                </div>
               </div>
-            </div>
-            <TelemetryNotice environmentId={environmentId} />
+            ) : null}
+            {!setupOnly ? <TelemetryNotice environmentId={environmentId} /> : null}
           </div>
         </div>
       </div>
