@@ -1,0 +1,80 @@
+name: Build OntoScience runtime
+
+on:
+  push:
+    branches:
+      - codex/ontoscience-workbench
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ontoscience-runtime-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  runtime:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Verify runtime target
+        run: test "$(uname -m)" = arm64
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=@t3tools/desktop... --filter=t3... --filter=@t3tools/scripts...
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: stable
+
+      - name: Build T3 runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./apps/server/package.json').version")"
+          vp run --filter t3 build
+          node apps/server/scripts/cli.ts build-exe
+          node scripts/build-ontoscience-browser-host.ts
+          node scripts/build-ontoscience-snapshot-host.ts
+          vp run build:resource-monitor
+          mkdir -p "$RUNNER_TEMP/t3-resource-monitor"
+          cp native/resource-monitor/target/release/t3-resource-monitor "$RUNNER_TEMP/t3-resource-monitor/"
+          node scripts/build-cli-archive.ts \
+            --platform mac \
+            --arch arm64 \
+            --version "$version" \
+            --resource-monitor-dir "$RUNNER_TEMP/t3-resource-monitor" \
+            --output-dir "$RUNNER_TEMP/t3-runtime"
+          archive=("$RUNNER_TEMP"/t3-runtime/*.tar.gz)
+          test "${#archive[@]}" -eq 1
+          mkdir -p "$RUNNER_TEMP/t3-runtime-unpacked"
+          tar -xf "${archive[0]}" -C "$RUNNER_TEMP/t3-runtime-unpacked"
+          root=("$RUNNER_TEMP"/t3-runtime-unpacked/*)
+          test "${#root[@]}" -eq 1
+          test -d "${root[0]}"
+          test -f "${root[0]}/t3-runtime.json"
+          test -f "${root[0]}/client/index.html"
+          test -f "${root[0]}/electron-browser-host/ontoscienceBrowserHost.cjs"
+          test -f "${root[0]}/browser-client/deviceStream.js"
+          test -f "${root[0]}/electron-snapshot-host/ontoscienceSnapShotHost.cjs"
+          cp "${root[0]}/t3-runtime.json" "$RUNNER_TEMP/t3-runtime.json"
+          mv "${archive[0]}" "$RUNNER_TEMP/t3-runtime-macos-arm64.tar.gz"
+
+      - name: Publish immutable runtime assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="ontoscience-t3-runtime-${GITHUB_SHA}"
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$tag" \
+              "$RUNNER_TEMP/t3-runtime-macos-arm64.tar.gz" \
+              "$RUNNER_TEMP/t3-runtime.json" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "OntoScience T3 runtime ${GITHUB_SHA:0:12}" \
+              --notes "Immutable T3 runtime built from ${GITHUB_SHA}."
+          fi
