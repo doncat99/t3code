@@ -1,6 +1,106 @@
-import { expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { applyThemeCss } from "./themeCss";
+import { observeEmbeddedAppearance, resolveEmbeddedAppearance } from "./theme/embeddedAppearance";
+import { getThemeSnapshot, setTheme, setAppearanceMode } from "./hooks/useTheme";
+
+function appearanceFixture() {
+  const theme = document.documentElement.getAttribute("data-theme");
+  const children = [...document.body.childNodes];
+  document.documentElement.removeAttribute("data-theme");
+  return {
+    [Symbol.dispose]() {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+      if (theme === null) document.documentElement.removeAttribute("data-theme");
+      else document.documentElement.setAttribute("data-theme", theme);
+      document.body.replaceChildren(...children);
+    },
+  };
+}
+
+describe("embedded appearance", () => {
+  it("keeps embedded snapshots stable and rejects native theme writes", () => {
+    using _appearance = appearanceFixture();
+    vi.stubEnv("T3_CONVERSATION_EMBEDDED", "true");
+    document.documentElement.dataset.theme = "dark";
+    const snapshot = getThemeSnapshot();
+    expect(getThemeSnapshot()).toBe(snapshot);
+    expect(snapshot.resolvedTheme).toBe("dark");
+    expect(setTheme("light")).toBe(false);
+    expect(setAppearanceMode("light")).toBe(false);
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    document.documentElement.dataset.theme = "light";
+    expect(getThemeSnapshot().resolvedTheme).toBe("light");
+    expect(getThemeSnapshot()).toBe(getThemeSnapshot());
+  });
+
+  it("follows system changes only when the host has no explicit theme", () => {
+    using _appearance = appearanceFixture();
+    const media = new EventTarget();
+    const query = Object.assign(media, { matches: false });
+    vi.stubGlobal("matchMedia", () => query);
+    const root = document.createElement("div");
+    root.className = "t3-native-workbench";
+    document.body.append(root);
+    const stop = observeEmbeddedAppearance(vi.fn());
+    try {
+      query.matches = true;
+      query.dispatchEvent(new Event("change"));
+      expect(root.classList.contains("dark")).toBe(true);
+      document.documentElement.dataset.theme = "light";
+      query.dispatchEvent(new Event("change"));
+      expect(root.classList.contains("dark")).toBe(false);
+    } finally {
+      stop();
+    }
+  });
+
+  it("uses the host's explicit theme and falls back to system appearance", () => {
+    using _appearance = appearanceFixture();
+    const root = document.documentElement;
+    expect(resolveEmbeddedAppearance(root, false)).toBe("light");
+    expect(resolveEmbeddedAppearance(root, true)).toBe("dark");
+    root.dataset.theme = "light";
+    expect(resolveEmbeddedAppearance(root, true)).toBe("light");
+    root.dataset.theme = "dark";
+    expect(resolveEmbeddedAppearance(root, false)).toBe("dark");
+  });
+
+  it("projects appearance onto current and subsequently mounted workbench roots", async () => {
+    using _appearance = appearanceFixture();
+    document.documentElement.dataset.theme = "dark";
+    const root = document.createElement("div");
+    root.className = "t3-native-workbench";
+    document.body.append(root);
+    const listener = vi.fn();
+    const stop = observeEmbeddedAppearance(listener);
+
+    try {
+      expect(root.classList.contains("dark")).toBe(true);
+      expect(listener).toHaveBeenLastCalledWith("dark");
+
+      const portal = document.createElement("div");
+      portal.className = "t3-native-workbench";
+      document.body.append(portal);
+      await vi.waitFor(() => expect(portal.classList.contains("dark")).toBe(true));
+      expect(listener).toHaveBeenCalledTimes(1);
+
+      root.append(document.createElement("span"));
+      await vi.waitFor(() => expect(root.querySelector("span")).not.toBeNull());
+      expect(listener).toHaveBeenCalledTimes(1);
+
+      document.documentElement.dataset.theme = "light";
+      await vi.waitFor(() => {
+        expect(root.classList.contains("dark")).toBe(false);
+        expect(portal.classList.contains("dark")).toBe(false);
+        expect(listener).toHaveBeenLastCalledWith("light");
+      });
+    } finally {
+      stop();
+    }
+  });
+});
 
 it("applies theme CSS and drops every rule that would load a remote file", () => {
   const probe = document.createElement("div");

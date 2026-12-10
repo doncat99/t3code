@@ -25,6 +25,7 @@ import {
   type ThemeHalves,
   type ThemePreferenceMode,
 } from "../themePalette";
+import { observeEmbeddedAppearance, resolveEmbeddedAppearance } from "../theme/embeddedAppearance";
 
 type Theme = ThemePreference;
 type ThemeSnapshot = {
@@ -401,6 +402,27 @@ if (
 
 function getSnapshot(): ThemeSnapshot {
   if (typeof window === "undefined") return DEFAULT_THEME_SNAPSHOT;
+  if (import.meta.env.T3_CONVERSATION_EMBEDDED) {
+    const hostTheme = document.documentElement.dataset.theme;
+    const followSystem = hostTheme !== "light" && hostTheme !== "dark";
+    const systemDark = getSystemDark();
+    const resolvedTheme = resolveEmbeddedAppearance(document.documentElement, systemDark);
+    const appearanceMode = hostTheme === "light" || hostTheme === "dark" ? hostTheme : "system";
+    if (
+      lastSnapshot?.resolvedTheme === resolvedTheme &&
+      lastSnapshot.systemDark === systemDark &&
+      lastSnapshot.appearanceMode === appearanceMode
+    )
+      return lastSnapshot;
+    lastSnapshot = {
+      ...DEFAULT_THEME_SNAPSHOT,
+      resolvedTheme,
+      systemDark,
+      followSystem,
+      appearanceMode,
+    };
+    return lastSnapshot;
+  }
   // Cache localStorage reads until signalled; useTheme calls this every render.
   if (!snapshotStale && lastSnapshot) return lastSnapshot;
   snapshotStale = false;
@@ -471,6 +493,17 @@ function subscribe(listener: () => void): () => void {
   if (typeof window === "undefined") return () => {};
   listeners.push(listener);
 
+  if (import.meta.env.T3_CONVERSATION_EMBEDDED) {
+    if (!removeWindowListeners) removeWindowListeners = observeEmbeddedAppearance(emitChange);
+    return () => {
+      listeners = listeners.filter((activeListener) => activeListener !== listener);
+      if (listeners.length === 0) {
+        removeWindowListeners?.();
+        removeWindowListeners = null;
+      }
+    };
+  }
+
   if (!removeWindowListeners) {
     const mq = typeof window.matchMedia === "function" ? window.matchMedia(MEDIA_QUERY) : null;
     mq?.addEventListener("change", handleSystemAppearanceChange);
@@ -506,6 +539,7 @@ export function subscribeRenderedAppearance(listener: () => void): () => void {
 }
 
 export function getRenderedAppearance(): ThemeAppearance {
+  if (import.meta.env.T3_CONVERSATION_EMBEDDED) return getSnapshot().resolvedTheme;
   return getThemePreviewAppearance() ?? getSnapshot().resolvedTheme;
 }
 
@@ -516,11 +550,14 @@ export function useRenderedAppearance() {
     getThemePreviewAppearance,
     () => null,
   );
-  return previewAppearance ?? resolvedTheme;
+  return import.meta.env.T3_CONVERSATION_EMBEDDED
+    ? resolvedTheme
+    : (previewAppearance ?? resolvedTheme);
 }
 
 export function setTheme(next: Theme): boolean {
   if (typeof window === "undefined") return false;
+  if (import.meta.env.T3_CONVERSATION_EMBEDDED) return false;
   try {
     // Save the current mode first; inferring it from the new theme can switch dark to light.
     pipe(getStored(), readAppearanceModePreference, writeAppearanceModePreference);
@@ -561,6 +598,7 @@ export function setTheme(next: Theme): boolean {
 
 export function setAppearanceMode(nextAppearanceMode: ThemePreferenceMode): boolean {
   if (typeof window === "undefined") return false;
+  if (import.meta.env.T3_CONVERSATION_EMBEDDED) return false;
   try {
     writeAppearanceModePreference(nextAppearanceMode);
   } catch (cause) {
@@ -586,6 +624,7 @@ export function setAppearanceMode(nextAppearanceMode: ThemePreferenceMode): bool
 
 function setThemeHalf(appearance: ThemeAppearance, themeId: string | null): boolean {
   if (typeof window === "undefined") return false;
+  if (import.meta.env.T3_CONVERSATION_EMBEDDED) return false;
   try {
     const current = readStoredThemeHalvesRaw();
     const next: { light?: string; dark?: string } = { ...current };
@@ -616,6 +655,7 @@ function setThemeHalf(appearance: ThemeAppearance, themeId: string | null): bool
 
 function clearThemeHalves(): boolean {
   if (typeof window === "undefined") return false;
+  if (import.meta.env.T3_CONVERSATION_EMBEDDED) return false;
   try {
     window.localStorage.removeItem(THEME_HALVES_STORAGE_KEY);
   } catch (cause) {
@@ -638,6 +678,10 @@ function clearThemeHalves(): boolean {
 
 export function refreshTheme({ preservePreview = false } = {}): void {
   if (typeof window === "undefined") return;
+  if (import.meta.env.T3_CONVERSATION_EMBEDDED) {
+    emitChange();
+    return;
+  }
   lastAppliedTheme = null;
   applyTheme(getStored(), { suppressTransitions: true, preservePreview });
   emitChange();
