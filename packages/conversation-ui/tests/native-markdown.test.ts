@@ -116,6 +116,11 @@ NodeTest.test("workbench shared modules and workers resolve within the artifact"
   for (const name of files) {
     const code = await readFile(new URL(name, root), "utf8");
     for (const match of code.matchAll(
+      /new URL\(\s*["'](assets\/[^"']+)["'],\s*import\.meta\.url\s*\)/g,
+    )) {
+      NodeAssert.fail(`${name}: worker asset URL must use an explicit relative path: ${match[1]}`);
+    }
+    for (const match of code.matchAll(
       /(?:import\s*\(\s*|from\s*|new URL\s*\(\s*)["'\x60](\.\.\/dist\/assets\/[^"'\x60$]+)["'\x60]/g,
     )) {
       shared++;

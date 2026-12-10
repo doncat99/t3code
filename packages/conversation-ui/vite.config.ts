@@ -83,6 +83,12 @@ export default {
             code = code.replaceAll(JSON.stringify(oldUrl), JSON.stringify(newPath));
             code = code.replaceAll(`'${oldUrl}'`, `'${newPath}'`);
             code = code.replaceAll(`\`${oldUrl}\``, `\`${newPath}\``);
+            if (oldPath === asset) {
+              code = code.replaceAll(
+                `new URL(${JSON.stringify(oldPath)}, import.meta.url)`,
+                `new URL(${JSON.stringify(newPath)}, import.meta.url)`,
+              );
+            }
           }
           if (output.type === "chunk") output.code = code;
           else output.source = code;
