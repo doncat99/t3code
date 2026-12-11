@@ -78,6 +78,7 @@ export interface WorkbenchHostOptions {
   readonly layout?: "workbench" | "conversation" | "compact";
 }
 export interface NativeWorkbench {
+  navigate(path: string): Promise<void>;
   createSurface(
     path: string,
     layout?: WorkbenchHostOptions["layout"],

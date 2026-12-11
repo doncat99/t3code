@@ -28,13 +28,19 @@ export async function createWorkbench(options: WorkbenchHostOptions) {
   workbenchPortalContainer().append(rootContainer);
   const root = createRoot(rootContainer);
   root.render(<AppRoot router={router} />);
+  const navigate = async (path: string) => {
+    if (!path.startsWith("/") || path.startsWith("//"))
+      throw new Error("Workbench navigation must be an internal route.");
+    setWorkbenchLayout("workbench");
+    await router.navigate({ to: path });
+  };
   return {
+    navigate,
     createSurface: async (path: string, layout: WorkbenchHostOptions["layout"] = "workbench") => {
       if (!path.startsWith("/") || path.startsWith("//"))
         throw new Error("Workbench navigation must be an internal route.");
       if (layout === "workbench") {
-        setWorkbenchLayout("workbench");
-        await router.navigate({ to: path });
+        await navigate(path);
       }
       return {
         Component: function NativeWorkbenchSurface() {
