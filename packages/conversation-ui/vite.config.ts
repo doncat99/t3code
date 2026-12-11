@@ -161,6 +161,7 @@ export default {
   resolve: {
     conditions: ["module", "production"],
     alias: {
+      "@tanstack/react-router": path("../../apps/web/node_modules/@tanstack/react-router"),
       "gt-react": path("../../apps/web/node_modules/gt-react/dist/index.client.mjs"),
       "~": path("../../apps/web/src"),
       "@pierre/words/core": path("../../apps/web/node_modules/@pierre/words/dist/core.js"),
