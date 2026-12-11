@@ -326,6 +326,16 @@ it.each(["Check why __init__ is called twice"])(
   },
 );
 
+it("hydrates inline nodes outside the React commit", async () => {
+  using errors = vi.spyOn(console, "error");
+  await using screen = await mountEditor("Use $babysit with `surface.test.ts`", true, [babysit]);
+
+  expect(screen.editor.view.dom.textContent).toContain("babysit");
+  expect(
+    errors.mock.calls.filter((args) => args.some((arg) => String(arg).includes("flushSync"))),
+  ).toEqual([]);
+});
+
 it("keeps unknown dollar names editable when restoring and pasting a draft", async () => {
   const value = "echo $HOME $PATH $anything $notaskill $20 $20k $babysit ";
   await using screen = await mountEditor(value, true, [babysit]);
