@@ -454,13 +454,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 [data-thread-find-highlights] ::highlight(t3-thread-find),
 [data-file-find-highlights]::highlight(t3-file-find),
 [data-file-find-highlights] ::highlight(t3-file-find) {
-  color: var(--app-theme-search-match-foreground, oklch(0.216164 0.028283 77.423));
-  background-color: var(--app-theme-search-match-background, oklch(0.915 0.11 85));
-
-  @variant dark {
-    color: var(--app-theme-search-match-foreground, oklch(0.970151 0 0));
-    background-color: var(--app-theme-search-match-background, oklch(0.55 0.1 85));
-  }
+  color: var(--app-theme-search-match-foreground, var(--find-match-foreground));
+  background-color: var(--app-theme-search-match-background, var(--find-match-background));
 }
 
 [data-thread-find-highlights]::highlight(t3-thread-find-active),
@@ -1260,6 +1255,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   /* Read aloud: a soft wash on the block being read and a strong one on the spoken word. */
   --read-aloud-block: color-mix(in srgb, var(--info) 9%, transparent);
   --read-aloud-word: color-mix(in srgb, var(--info) 32%, transparent);
+  --find-match-foreground: oklch(0.216164 0.028283 77.423);
+  --find-match-background: oklch(0.915 0.11 85);
   /* Messages from a guest link, and the sidebar Request status. */
   --guest: var(--color-fuchsia-500);
   --guest-foreground: var(--color-fuchsia-600);
@@ -1320,6 +1317,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     --info-foreground: var(--color-blue-400);
     --read-aloud-block: color-mix(in srgb, var(--info) 22%, transparent);
     --read-aloud-word: color-mix(in srgb, var(--info) 55%, transparent);
+    --find-match-foreground: oklch(0.970151 0 0);
+    --find-match-background: oklch(0.55 0.1 85);
     --guest-foreground: var(--color-fuchsia-300);
     --success-foreground: var(--color-emerald-400);
     --thread-group: var(--color-teal-300);

@@ -19,6 +19,12 @@ NodeTest.test("workbench artifact retains native layout and responsive utilities
   NodeAssert.ok(css.includes("@media"), "native responsive layouts must be emitted");
   NodeAssert.ok(css.includes("@scope(.t3-native-workbench)"), "native CSS must stay host-scoped");
   NodeAssert.doesNotMatch(css, /@layer\b/, "host element rules must not outrank native utilities");
+  NodeAssert.doesNotMatch(
+    css,
+    /:is\(\)/,
+    "compiled selectors must not contain empty dark variants",
+  );
+  NodeAssert.match(css, /--find-match-foreground:/, "find highlights require theme-owned colors");
 });
 
 NodeTest.test("both native entries preserve the upstream React Compiler runtime", async () => {
