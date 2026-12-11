@@ -19,6 +19,13 @@ function syncWorkbenchRoots(appearance: EmbeddedAppearance): void {
   });
 }
 
+export function syncEmbeddedAppearance(): EmbeddedAppearance {
+  const media = window.matchMedia?.(DARK_MODE_QUERY);
+  const appearance = resolveEmbeddedAppearance(document.documentElement, media?.matches ?? false);
+  syncWorkbenchRoots(appearance);
+  return appearance;
+}
+
 function syncAddedWorkbenchRoots(nodes: NodeList, appearance: EmbeddedAppearance): void {
   for (const node of nodes) {
     if (!(node instanceof Element)) continue;
@@ -36,10 +43,9 @@ export function observeEmbeddedAppearance(
 ): () => void {
   const root = document.documentElement;
   const media = window.matchMedia?.(DARK_MODE_QUERY);
-  let appearance = resolveEmbeddedAppearance(root, media?.matches ?? false);
+  let appearance = syncEmbeddedAppearance();
   const sync = () => {
-    appearance = resolveEmbeddedAppearance(root, media?.matches ?? false);
-    syncWorkbenchRoots(appearance);
+    appearance = syncEmbeddedAppearance();
     onChange(appearance);
   };
   const observer = new MutationObserver((records) => {

@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { applyThemeCss } from "./themeCss";
-import { observeEmbeddedAppearance, resolveEmbeddedAppearance } from "./theme/embeddedAppearance";
+import {
+  observeEmbeddedAppearance,
+  resolveEmbeddedAppearance,
+  syncEmbeddedAppearance,
+} from "./theme/embeddedAppearance";
 import { getThemeSnapshot, setTheme, setAppearanceMode } from "./hooks/useTheme";
 
 function appearanceFixture() {
@@ -65,6 +69,17 @@ describe("embedded appearance", () => {
     expect(resolveEmbeddedAppearance(root, true)).toBe("light");
     root.dataset.theme = "dark";
     expect(resolveEmbeddedAppearance(root, false)).toBe("dark");
+  });
+
+  it("projects the host theme immediately when the workbench runtime starts", () => {
+    using _appearance = appearanceFixture();
+    document.documentElement.dataset.theme = "light";
+    const root = document.createElement("div");
+    root.className = "t3-native-workbench dark";
+    document.body.append(root);
+
+    expect(syncEmbeddedAppearance()).toBe("light");
+    expect(root.classList.contains("dark")).toBe(false);
   });
 
   it("projects appearance onto current and subsequently mounted workbench roots", async () => {

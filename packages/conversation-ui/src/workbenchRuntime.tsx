@@ -4,6 +4,7 @@ import { attachWorkbenchSurface } from "../../../apps/web/src/workbenchSurfaceRe
 import { createMemoryHistory } from "@tanstack/react-router";
 import { AppRoot } from "../../../apps/web/src/AppRoot";
 import { startAppServices } from "../../../apps/web/src/appInit";
+import { syncEmbeddedAppearance } from "../../../apps/web/src/theme/embeddedAppearance";
 import { whenLocaleReady } from "../../../apps/web/src/i18n/runtime";
 import {
   setWorkbenchLayout,
@@ -14,6 +15,7 @@ import {
 import "./workbench.css";
 
 export async function createWorkbench(options: WorkbenchHostOptions) {
+  syncEmbeddedAppearance();
   const router = startAppServices({
     history: createMemoryHistory({ initialEntries: [options.initialPath ?? "/"] }),
     hostOwnsAppearance: true,

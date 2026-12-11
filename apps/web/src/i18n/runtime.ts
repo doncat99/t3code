@@ -16,6 +16,7 @@ let requestedLocale: ReturnType<typeof resolveWebLocaleSelection> = {
   catalogLocale: DEFAULT_LOCALE,
   formattingLocale: undefined,
 };
+let hostLanguageObserver: MutationObserver | undefined;
 
 function activateLocale(locale: string): void {
   if (requestedLocale.catalogLocale !== locale) return;
@@ -28,18 +29,32 @@ function activateLocale(locale: string): void {
 
 function applyLanguageSetting(): void {
   // Not desktopBridge.getSystemLocale(): that is the regional/time locale, not the UI language.
+  const embedded = import.meta.env.T3_CONVERSATION_EMBEDDED;
+  const language = embedded
+    ? document.documentElement.lang || DEFAULT_LOCALE
+    : getClientSettings().language;
   requestedLocale = resolveWebLocaleSelection(
-    getClientSettings().language,
-    navigator.languages,
-    window.desktopBridge?.getPreferredSystemLanguages(),
+    language,
+    embedded ? [language] : navigator.languages,
+    embedded ? [] : window.desktopBridge?.getPreferredSystemLanguages(),
   );
+  if (embedded) requestedLocale = { ...requestedLocale, formattingLocale: language };
   void whenLocaleReady();
 }
 
 export function startI18n(): void {
   initializeI18n();
-  subscribeClientSettings(applyLanguageSetting);
-  window.addEventListener("languagechange", applyLanguageSetting);
+  if (import.meta.env.T3_CONVERSATION_EMBEDDED) {
+    hostLanguageObserver?.disconnect();
+    hostLanguageObserver = new MutationObserver(applyLanguageSetting);
+    hostLanguageObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["lang"],
+    });
+  } else {
+    subscribeClientSettings(applyLanguageSetting);
+    window.addEventListener("languagechange", applyLanguageSetting);
+  }
   applyLanguageSetting();
 }
 
