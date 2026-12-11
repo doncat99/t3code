@@ -77,6 +77,7 @@ jobs:
           cp -R packages/conversation-ui/dist-workbench "$package/workbench"
           node -e 'const fs=require("node:fs"); const p=process.argv[1]; const sha=process.argv[2]; fs.writeFileSync(`${p}/package.json`, JSON.stringify({name:"@ontoscience/t3-conversation-ui",version:`0.1.0-t3.${sha}`,type:"module",files:["dist","workbench"],main:"./dist/index.js",types:"./dist/index.d.ts",exports:{".":{types:"./dist/index.d.ts",import:"./dist/index.js"},"./style.css":"./dist/style.css","./workbench":{types:"./workbench/workbench.d.ts",import:"./workbench/workbench.js"},"./workbench.css":"./workbench/style.css"}},null,2))' "$package" "$GITHUB_SHA"
           npm pack "$package" --pack-destination "$RUNNER_TEMP"
+          mv "$RUNNER_TEMP/ontoscience-t3-conversation-ui-0.1.0-t3.${GITHUB_SHA}.tgz" "$RUNNER_TEMP/ui.tgz"
 
       - name: Publish immutable runtime assets
         env:
@@ -92,7 +93,7 @@ jobs:
               --title "OntoScience T3 runtime ${GITHUB_SHA:0:12}" \
               --notes "Immutable T3 runtime built from ${GITHUB_SHA}."
             gh release create "ontoscience-conversation-ui-${GITHUB_SHA}" \
-              "$RUNNER_TEMP/ontoscience-t3-conversation-ui-0.1.0-t3.${GITHUB_SHA}.tgz" \
+              "$RUNNER_TEMP/ui.tgz" \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
               --title "OntoScience T3 conversation UI ${GITHUB_SHA:0:12}" \
