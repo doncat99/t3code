@@ -78,14 +78,26 @@ NodeTest.test("artifact keeps React external and worker URLs statically resolvab
     NodeAssert.doesNotMatch(code, /require\(["']react(?:-dom)?(?:\/[^"']+)?["']\)/);
     NodeAssert.doesNotMatch(code, /Symbol\.for\(["']react\.transitional\.element["']\)/);
     NodeAssert.doesNotMatch(code, /new URL\(\s*\/\* @vite-ignore \*\/\s*new URL/);
+    NodeAssert.doesNotMatch(code, /new Worker\(new URL\([^\n]+import\.meta\.url\),/);
     for (const match of code.matchAll(
-      /new Worker\(new URL\("(\.\/assets\/[^"\n]+)", import\.meta\.url\)/g,
+      /new Worker\(new URL\("(\.\/assets\/[^"\n]+)", import\.meta\.url\)\.href/g,
     )) {
       workers++;
       await access(new URL(match[1], root));
     }
   }
   NodeAssert.ok(workers >= 2, "native worker assets must be emitted and referenced");
+});
+
+NodeTest.test("both entries leave bundled workers as static assets", async () => {
+  const { readdir, readFile } = await import("node:fs/promises");
+  for (const output of ["dist", "dist-workbench"]) {
+    const root = new URL(`../${output}/`, import.meta.url);
+    for (const name of (await readdir(root)).filter((entry) => entry.endsWith(".js"))) {
+      const code = await readFile(new URL(name, root), "utf8");
+      NodeAssert.doesNotMatch(code, /new Worker\(new URL\([^\n]+import\.meta\.url\),/);
+    }
+  }
 });
 
 NodeTest.test("native workers are self-contained for downstream static asset copying", async () => {

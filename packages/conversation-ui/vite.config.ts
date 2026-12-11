@@ -44,6 +44,11 @@ export default {
             /new URL\(\s*\/\* @vite-ignore \*\/\s*new URL\("(assets\/[^"\n]+)", import\.meta\.url\)\.href,\s*"" \+ import\.meta\.url\s*\)/g,
             (_match, asset) => `new URL("./${asset}", import.meta.url)`,
           );
+          // Workers are already bundled; consumers must copy them, not compile them again.
+          output.code = output.code.replace(
+            /new Worker\(new URL\(("[^"\n]+"), import\.meta\.url\),/g,
+            "new Worker(new URL($1, import.meta.url).href,",
+          );
         }
         this.emitFile({
           type: "asset",

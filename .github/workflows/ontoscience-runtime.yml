@@ -70,6 +70,7 @@ jobs:
           set -euo pipefail
           vp run --filter @t3tools/conversation-ui build
           T3_WORKBENCH_BUILD=1 vp run --filter @t3tools/conversation-ui build
+          node --experimental-strip-types --test packages/conversation-ui/tests/native-markdown.test.ts
           package="$RUNNER_TEMP/t3-conversation-ui"
           mkdir -p "$package"
           cp -R packages/conversation-ui/dist "$package/dist"
