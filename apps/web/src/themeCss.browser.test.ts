@@ -80,6 +80,7 @@ describe("embedded appearance", () => {
 
     expect(syncEmbeddedAppearance()).toBe("light");
     expect(root.classList.contains("dark")).toBe(false);
+    expect(root.dataset.themeId).toBe("ontoscience");
   });
 
   it("projects appearance onto current and subsequently mounted workbench roots", async () => {
@@ -93,12 +94,14 @@ describe("embedded appearance", () => {
 
     try {
       expect(root.classList.contains("dark")).toBe(true);
+      expect(root.dataset.themeId).toBe("ontoscience");
       expect(listener).toHaveBeenLastCalledWith("dark");
 
       const portal = document.createElement("div");
       portal.className = "t3-native-workbench";
       document.body.append(portal);
       await vi.waitFor(() => expect(portal.classList.contains("dark")).toBe(true));
+      expect(portal.dataset.themeId).toBe("ontoscience");
       expect(listener).toHaveBeenCalledTimes(1);
 
       root.append(document.createElement("span"));

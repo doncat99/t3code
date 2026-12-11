@@ -13,9 +13,15 @@ export function resolveEmbeddedAppearance(
   return systemDark ? "dark" : "light";
 }
 
+function applyWorkbenchAppearance(element: Element, appearance: EmbeddedAppearance): void {
+  // Activate the native palette contract within the exported CSS scope.
+  element.setAttribute("data-theme-id", "ontoscience");
+  element.classList.toggle("dark", appearance === "dark");
+}
+
 function syncWorkbenchRoots(appearance: EmbeddedAppearance): void {
   document.querySelectorAll<HTMLElement>(WORKBENCH_ROOT_SELECTOR).forEach((element) => {
-    element.classList.toggle("dark", appearance === "dark");
+    applyWorkbenchAppearance(element, appearance);
   });
 }
 
@@ -30,10 +36,10 @@ function syncAddedWorkbenchRoots(nodes: NodeList, appearance: EmbeddedAppearance
   for (const node of nodes) {
     if (!(node instanceof Element)) continue;
     if (node.matches(WORKBENCH_ROOT_SELECTOR)) {
-      node.classList.toggle("dark", appearance === "dark");
+      applyWorkbenchAppearance(node, appearance);
     }
     node.querySelectorAll<HTMLElement>(WORKBENCH_ROOT_SELECTOR).forEach((element) => {
-      element.classList.toggle("dark", appearance === "dark");
+      applyWorkbenchAppearance(element, appearance);
     });
   }
 }
