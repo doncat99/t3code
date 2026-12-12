@@ -662,14 +662,17 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       );
     };
     const tabsWithLegacyRow = new Set<ProviderInstanceId>();
+    const visibleCounts = new Map<ProviderInstanceId, number>();
     for (const model of flatModels) {
       if (!matchesLockedProvider(model)) continue;
       const isFavorite = favoritesSet.has(providerModelKey(model.instanceId, model.slug));
       if (isFavorite) addRow("favorites");
-      if (model.isLegacy && !isFavorite) {
+      const count = visibleCounts.get(model.instanceId) ?? 0;
+      if ((model.isLegacy || count >= 6) && !isFavorite) {
         tabsWithLegacyRow.add(model.instanceId);
       } else {
         addRow(model.instanceId);
+        visibleCounts.set(model.instanceId, count + 1);
       }
     }
     for (const instanceId of tabsWithLegacyRow) addRow(instanceId);
@@ -766,6 +769,16 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       const isLegacy =
         model.isLegacy && !favoritesSet.has(providerModelKey(model.instanceId, model.slug));
       (isLegacy ? legacyModels : currentModels).push(model);
+    }
+    if (legacyModels.length === 0 && currentModels.length > 6) {
+      const remainingModels = currentModels.splice(6);
+      for (const model of remainingModels) {
+        if (model.instanceId === props.activeInstanceId && model.slug === activeModelSlug) {
+          currentModels.push(model);
+        } else {
+          legacyModels.push(model);
+        }
+      }
     }
     if (legacyModels.length === 0) {
       return null;
@@ -868,11 +881,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     .map((model) => modelPickerModelKey(model.instanceId, model.slug));
   const allItemKeys = ((): string[] => [
     ...flatModels.map((model) => modelPickerModelKey(model.instanceId, model.slug)),
-    ...new Set(
-      flatModels
-        .filter((model) => model.isLegacy)
-        .map((model) => modelPickerLegacySectionKey(model.instanceId)),
-    ),
+    ...new Set(flatModels.map((model) => modelPickerLegacySectionKey(model.instanceId))),
     ...[...subProvidersByInstance].flatMap(([instanceId, subProviders]) =>
       subProviders.map((subProvider) =>
         modelPickerSubProviderSectionKey(instanceId, subProvider.name),
