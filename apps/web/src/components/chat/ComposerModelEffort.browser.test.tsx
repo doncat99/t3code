@@ -44,6 +44,20 @@ const models: ReadonlyArray<ServerProviderModel> = [
             { id: "low", label: "Low" },
             { id: "medium", label: "Medium" },
             { id: "high", label: "High" },
+            { id: "xhigh", label: "Extra High" },
+            { id: "max", label: "Max" },
+            { id: "ultra", label: "Ultra" },
+          ],
+        },
+        {
+          id: "verbosity",
+          label: "Output detail",
+          type: "select",
+          currentValue: "medium",
+          options: [
+            { id: "low", label: "Low" },
+            { id: "medium", label: "Medium" },
+            { id: "high", label: "High" },
           ],
         },
         {
@@ -81,7 +95,16 @@ function Column() {
   const traits = traitsInput(options, (next) => setOptions(next ?? []));
   return (
     <>
-      <div data-model-picker-effort>
+      <div
+        data-model-picker-effort
+        className="w-128 max-w-full p-5"
+        style={
+          {
+            "--primary": "#6a8243",
+            "--ring": "#6a8243",
+          } as React.CSSProperties
+        }
+      >
         <ComposerEffortColumn traits={traits} />
       </div>
       <p role="status">{describeComposerEffort(traits, "bars", "sm").suffix}</p>
@@ -124,29 +147,47 @@ it("persists the supported output detail selection through native model options"
     );
   }
   await using screen = await render(<OutputDetail />, { router: false });
-  await userEvent.click(screen.getByRole("button", { name: "Output detail: Low" }));
-  await expect.element(page.getByRole("menuitemradio")).toHaveLength(2);
-  await userEvent.click(page.getByRole("menuitemradio", { name: "High" }));
-  await expect.element(screen.getByRole("button", { name: "Output detail: High" })).toBeVisible();
+  const slider = screen.getByRole("slider", { name: "Output detail" });
+  await slider.element().focus();
+  await userEvent.keyboard("{ArrowRight}");
+  await expect.element(slider).toHaveAttribute("aria-valuetext", "high");
   await expect
     .element(screen.getByRole("status", { name: "Saved options" }))
     .toHaveTextContent('[{"id":"verbosity","value":"high"}]');
 });
 
 it("draws an agent's reasoning as bars and keeps its mode out of the levels", async () => {
+  await page.viewport(720, 400);
   await using screen = await render(<Column />, { router: false }); // no routes involved
   const status = screen.getByRole("status");
   expect(status.element().querySelector("[data-composer-effort-glyph]")).not.toBeNull();
   await expect.element(status).toHaveTextContent("");
 
-  const levels = screen.getByRole("radiogroup", { name: "Thinking" });
-  await expect.element(levels.getByRole("radio")).toHaveLength(3);
+  const levels = screen.getByRole("slider", { name: "Thinking" });
+  await expect.element(levels).toHaveAttribute("aria-valuetext", "medium");
   await expect.element(screen.getByRole("radio", { name: "Plan" })).not.toBeInTheDocument();
-
-  // Up and Down walk from the levels through the option rows without opening their menus.
   await userEvent.tab();
-  await expect.element(screen.getByRole("radio", { name: "Medium" })).toHaveFocus();
-  await userEvent.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}");
+  await userEvent.tab();
+  await expect.element(levels).toHaveFocus();
+  await userEvent.keyboard("{ArrowRight}");
+  await expect.element(levels).toHaveAttribute("aria-valuetext", "high");
+  const config = levels.element().closest("details");
+  await userEvent.click(screen.getByText("Model Config"));
+  expect(config?.open).toBe(false);
+  await expect.element(screen.getByText("High · Medium", { exact: true })).toBeVisible();
+  await userEvent.click(screen.getByText("Model Config"));
+  await expect.element(levels).toBeVisible();
+  const track = levels.element().closest(".ant-slider")?.querySelector(".ant-slider-track");
+  expect(track).not.toBeNull();
+  expect(getComputedStyle(track!).backgroundColor).toBe("rgb(106, 130, 67)");
+  const surface = levels.element().closest("[data-model-picker-effort]") as HTMLElement;
+  surface.style.setProperty("--primary", "#b66b43");
+  await expect.poll(() => getComputedStyle(track!).backgroundColor).toBe("rgb(182, 107, 67)");
+  surface.style.setProperty("--primary", "#6a8243");
+  await levels.element().focus();
+  await userEvent.tab();
+  await userEvent.tab();
+  await userEvent.keyboard("{ArrowDown}");
   const speed = screen.getByRole("button", { name: "Speed: Standard" });
   await expect.element(speed).toHaveFocus();
   await expect.element(page.getByRole("menuitemradio")).not.toBeInTheDocument();

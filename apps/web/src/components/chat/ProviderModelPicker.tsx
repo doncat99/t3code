@@ -436,7 +436,10 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     const level =
       column?.querySelector<HTMLElement>(
         '[data-effort-level][aria-checked="true"]:not(:disabled)',
-      ) ?? column?.querySelector<HTMLElement>("[data-effort-level]:not(:disabled)");
+      ) ??
+      column?.querySelector<HTMLElement>(
+        '[role="slider"]:not([aria-disabled="true"]), [data-effort-level]:not(:disabled)',
+      );
     // No aria-checked here: an On switch is checked but is not where focus belongs.
     const row =
       level ??
@@ -733,8 +736,9 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                 {picker}
                 <div
                   data-model-picker-effort
-                  className="flex min-h-0 w-96 flex-col overflow-y-auto sm:shrink-0 border-l border-border/70 bg-popover max-sm:max-h-80 max-sm:w-full max-sm:border-t max-sm:border-l-0"
+                  className="flex min-h-0 w-128 flex-col overflow-y-auto sm:shrink-0 border-l border-border/70 bg-popover max-sm:max-h-80 max-sm:w-full max-sm:border-t max-sm:border-l-0"
                   onKeyDown={(event) => {
+                    if ((event.target as HTMLElement).closest(".ant-slider")) return;
                     if (event.key !== "ArrowLeft" || event.altKey || event.ctrlKey || event.metaKey)
                       return;
                     event.preventDefault();
@@ -804,17 +808,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                   {selectedModel?.details?.pricing ? (
                     <ModelPricingDetails pricing={selectedModel.details.pricing} />
                   ) : null}
-                  <details className="group/config px-5 pb-3 text-sm" data-model-config>
-                    <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-                      <span aria-hidden="true" className="h-3.5 w-0.5 rounded-full bg-success" />
-                      <T>Model Config</T>
-                      <ChevronRightIcon
-                        aria-hidden="true"
-                        className="ms-auto size-3.5 group-open/config:rotate-90"
-                      />
-                    </summary>
-                    {props.effortColumn}
-                  </details>
+                  <div className="px-5 pb-3">{props.effortColumn}</div>
                 </div>
               </div>
               <div className="shrink-0" data-model-picker-footer>

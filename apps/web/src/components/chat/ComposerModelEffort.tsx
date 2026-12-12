@@ -7,10 +7,12 @@ import {
 import type { ProviderOptionDescriptor, RuntimeMode } from "@t3tools/contracts";
 import type { EffortDisplay } from "@t3tools/contracts/settings";
 import { getProviderOptionCurrentLabel } from "@t3tools/shared/model";
+import { ConfigProvider } from "antd";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { CheckIcon, ChevronRightIcon, ChevronUpIcon, WorkflowIcon } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, use, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
 
+import LevelSlider from "./LevelSlider";
 import { m, type MessageResolver } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import {
@@ -26,7 +28,6 @@ import type { ComposerControlSize } from "./ComposerControl";
 import { ComposerPermissionsSection, type RuntimeModeOption } from "./ComposerFooterControls";
 import { composerFloatingLayerProps, focusCheckedPermission } from "./composerEventScope";
 import { EffortGlyph, FastBolt, resolveEffortGlyph } from "./EffortGlyph";
-import { DockedPickerContext } from "./ProviderModelPicker";
 import {
   getTraitsSectionVisibility,
   type TraitsSelectionInput,
@@ -75,7 +76,15 @@ function columnControls(
     ...columnToggles.map((descriptor) => ({ kind: "boolean" as const, descriptor })),
   ];
   const effort = controls.find((control) => isReasoningControl(control.descriptor)) ?? null;
-  return { effort, others: controls.filter((control) => control !== effort) };
+  const verbosity =
+    controls.find(
+      (control) => control.kind === "select" && control.descriptor.id === "verbosity",
+    ) ?? null;
+  return {
+    effort,
+    verbosity,
+    others: controls.filter((control) => control !== effort && control !== verbosity),
+  };
 }
 
 /**
@@ -244,6 +253,7 @@ function ColumnRow(props: {
 }
 
 function moveBetweenRows(event: KeyboardEvent<HTMLElement>) {
+  if ((event.target as HTMLElement).closest(".ant-slider")) return;
   const arrow = event.key === "ArrowDown" || event.key === "ArrowUp";
   if (
     !arrow &&
@@ -275,7 +285,10 @@ function moveBetweenRows(event: KeyboardEvent<HTMLElement>) {
 
 function EffortLevels(props: { traits: TraitsSelectionInput }) {
   const traits = useTraitsSelection(props.traits);
-  const { effort, others } = columnControls(traits.selectDescriptors, traits.booleanDescriptors);
+  const { effort, verbosity, others } = columnControls(
+    traits.selectDescriptors,
+    traits.booleanDescriptors,
+  );
   if (traits.modelIsUnavailable) {
     return (
       <>
@@ -291,37 +304,53 @@ function EffortLevels(props: { traits: TraitsSelectionInput }) {
       </>
     );
   }
-  if (!effort && others.length === 0) return <NoEffortRow />;
-  // Ultrathink in the prompt locks the levels; the first option then holds the tab stop.
+  if (!effort && !verbosity && others.length === 0) return <NoEffortRow />;
+  // Prompt-controlled Ultrathink locks manual reasoning changes.
   const locked =
     effort?.descriptor.id === traits.primarySelectDescriptor?.id && traits.ultrathinkInBodyText;
+  const summary = [effort, verbosity]
+    .filter((control) => control !== null)
+    .map((control) => traits.currentLabel(control.descriptor))
+    .filter(Boolean)
+    .join(" · ");
   return (
-    <>
-      {effort ? <EffortRows control={effort} traits={traits} locked={locked} /> : null}
-      {others.length > 0 ? (
-        <div
-          className={cn("flex flex-col gap-0.5", effort && "mt-1 border-t border-border/70 pt-1")}
-        >
-          {others.map((control, index) =>
-            control.kind === "boolean" ? (
-              <OptionSwitchRow
-                key={control.descriptor.id}
-                descriptor={control.descriptor}
-                traits={traits}
-                tabStop={(!effort || locked) && index === 0}
-              />
-            ) : (
-              <OptionMenuRow
-                key={control.descriptor.id}
-                descriptor={control.descriptor}
-                traits={traits}
-                tabStop={(!effort || locked) && index === 0}
-              />
-            ),
-          )}
-        </div>
-      ) : null}
-    </>
+    <details open className="group/config" data-model-config>
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+        <span aria-hidden="true" className="h-3.5 w-0.5 rounded-full bg-success" />
+        <span className="flex-1 text-sm">
+          <T>Model Config</T>
+        </span>
+        <span className="text-sm group-open/config:hidden">{summary}</span>
+        <ChevronRightIcon aria-hidden="true" className="size-3.5 group-open/config:rotate-90" />
+      </summary>
+      <div className="flex flex-col gap-4.5 px-2 pt-2 pb-1">
+        {effort ? <EffortRows control={effort} traits={traits} locked={locked} /> : null}
+        {verbosity ? <EffortRows control={verbosity} traits={traits} locked={false} /> : null}
+        {others.length > 0 ? (
+          <div
+            className={cn("flex flex-col gap-0.5", effort && "mt-1 border-t border-border/70 pt-1")}
+          >
+            {others.map((control, index) =>
+              control.kind === "boolean" ? (
+                <OptionSwitchRow
+                  key={control.descriptor.id}
+                  descriptor={control.descriptor}
+                  traits={traits}
+                  tabStop={index === 0}
+                />
+              ) : (
+                <OptionMenuRow
+                  key={control.descriptor.id}
+                  descriptor={control.descriptor}
+                  traits={traits}
+                  tabStop={index === 0}
+                />
+              ),
+            )}
+          </div>
+        ) : null}
+      </div>
+    </details>
   );
 }
 
@@ -351,28 +380,35 @@ function EffortRows(props: { control: ColumnControl; traits: TraitsSelection; lo
   }
   const { locked } = props;
   const value = traits.selectValue(control.descriptor);
-  const choices = selectableProviderOptionChoices(control.descriptor);
+  const choices = selectableProviderOptionChoices(control.descriptor).filter(
+    (option) => option.id !== "default",
+  );
   // An "Ultrathink:" prefix selects a level the column does not offer.
-  const shown = choices.some((option) => option.id === value);
+  const marks = Object.fromEntries(
+    choices.map((option, index) => [index, option.label.toLowerCase()]),
+  );
   return (
-    <div role="radiogroup" aria-label={descriptor.label} className="flex flex-col gap-0.5">
+    <div className="grid grid-cols-[minmax(112px,132px)_minmax(0,1fr)] items-center gap-x-3 gap-y-2">
+      <div className="text-xs font-medium leading-snug">
+        {descriptor.role === "reasoning"
+          ? gt`Reasoning Intensity`
+          : descriptor.id === "verbosity"
+            ? gt`Output Text Detail Level`
+            : descriptor.label}
+      </div>
+      <LevelSlider
+        label={descriptor.label}
+        levels={choices.map((option) => option.id)}
+        marks={marks}
+        value={value}
+        disabled={locked}
+        onChange={(next) => traits.changeSelect(control.descriptor, next)}
+      />
       {locked ? (
-        <div className="px-2 pb-1.5 text-muted-foreground/80 text-xs">
+        <div className="col-span-2 text-xs text-muted-foreground">
           {messages(ULTRATHINK_IN_BODY_NOTE)}
         </div>
       ) : null}
-      {choices.map((option, index) => (
-        <ColumnRow
-          key={option.id}
-          label={option.label}
-          selected={option.id === value}
-          tabStop={shown ? option.id === value : index === 0}
-          description={option.description}
-          isDefault={option.isDefault}
-          disabled={locked}
-          onPick={() => traits.changeSelect(control.descriptor, option.id)}
-        />
-      ))}
     </div>
   );
 }
@@ -549,45 +585,37 @@ function NoEffortRow() {
 
 /** The model picker's effort column: the selected model's levels and its other options. */
 export function ComposerEffortColumn(props: { traits: TraitsSelectionInput | null }) {
-  const gt = useGT();
-  const messages = useMessages();
-  const picker = use(DockedPickerContext);
-  const visibility = props.traits
-    ? getTraitsSectionVisibility({ ...props.traits, resolve: messages })
-    : null;
-  const controls =
-    props.traits && visibility
-      ? columnControls(visibility.selectDescriptors, visibility.booleanDescriptors)
-      : null;
-  const effortHeading =
-    controls?.effort?.descriptor.role === "reasoning"
-      ? gt`Reasoning intensity`
-      : controls?.effort?.descriptor.label;
   return (
-    <>
-      {/* Matches the search row's box, so one rule runs across the top of the popup. */}
-      <div className="shrink-0 px-3 pt-2.5">
-        <div className="flex h-8.25 -translate-y-px items-center gap-2 border-b border-border/70 pb-1.5 text-sm">
-          <span className="text-muted-foreground">
-            {effortHeading ??
-              (controls?.others.length
-                ? gt({ context: "heading for model options" })`Options`
-                : gt({ context: "heading for reasoning effort levels" })`Effort`)}
-          </span>
-          <span className="ms-auto min-w-0 truncate text-muted-foreground text-xs">
-            {picker.modelLabel}
-          </span>
-        </div>
-      </div>
-      {/* pt-2.5 puts the first level on the same line as the first model. */}
-      <div
-        className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain px-2 pt-2.5 pb-1.5"
-        // Capture, so Up and Down on an option row move rows instead of opening its menu.
-        onKeyDownCapture={moveBetweenRows}
-      >
+    <ConfigProvider
+      theme={{
+        components: {
+          Slider: {
+            trackBg: "var(--primary)",
+            trackHoverBg: "var(--primary)",
+            handleColor: "var(--primary)",
+            handleActiveColor: "var(--primary)",
+            dotActiveBorderColor: "var(--primary)",
+            handleActiveOutlineColor: "color-mix(in srgb, var(--ring) 24%, transparent)",
+            railBg: "var(--border)",
+            railHoverBg: "var(--input)",
+            dotBorderColor: "var(--border)",
+            handleColorDisabled: "var(--muted-foreground)",
+            trackBgDisabled: "var(--muted)",
+          },
+        },
+        token: {
+          fontFamily: "var(--font-sans)",
+          colorPrimary: "var(--primary)",
+          colorText: "var(--foreground)",
+          colorTextDescription: "var(--muted-foreground)",
+          colorBgContainer: "var(--popover)",
+        },
+      }}
+    >
+      <div className="min-w-0" onKeyDownCapture={moveBetweenRows}>
         {props.traits ? <EffortLevels traits={props.traits} /> : <NoEffortRow />}
       </div>
-    </>
+    </ConfigProvider>
   );
 }
 
