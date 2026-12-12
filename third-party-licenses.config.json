@@ -810,6 +810,24 @@
       "name": "iobuffer",
       "license": "MIT",
       "sourceUrl": "https://github.com/image-js/iobuffer"
+    },
+    {
+      "name": "is-mobile",
+      "license": "MIT",
+      "sourceUrl": "https://github.com/juliangruber/is-mobile",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2013 Julian Gruber <julian@juliangruber.com>"]
+      }
+    },
+    {
+      "name": "@ant-design/icons-svg",
+      "license": "MIT",
+      "sourceUrl": "https://github.com/ant-design/ant-design-icons",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2018-present Ant UED, https://xtech.antfin.com/"]
+      }
     }
   ]
 }
