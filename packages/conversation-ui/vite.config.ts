@@ -5,9 +5,37 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 const path = (value: string) => NodeURL.fileURLToPath(new URL(value, import.meta.url));
+const i18nEntries = {
+  "i18n/gt": path("../../apps/web/node_modules/gt-react/dist/index.client.mjs"),
+  ...Object.fromEntries(
+    ["I18nProvider.tsx", "runtime.ts", "messages.ts", "initializeI18n.ts", "locales.ts"].map(
+      (file) => [`i18n/${file.replace(/\.tsx?$/, "")}`, path(`../../apps/web/src/i18n/${file}`)],
+    ),
+  ),
+};
+const sharedI18n = new Map(
+  Object.entries(i18nEntries).map(([name, file]) => [
+    NodeFS.realpathSync(file),
+    `../dist/${name}.js`,
+  ]),
+);
 export default {
   base: "./",
   plugins: [
+    {
+      name: "conversation-shared-i18n",
+      enforce: "pre",
+      async resolveId(source, importer) {
+        if (!process.env.T3_WORKBENCH_BUILD) return;
+        const resolved = await this.resolve(source, importer, { skipSelf: true });
+        const shared =
+          resolved &&
+          sharedI18n.get(
+            NodeFS.existsSync(resolved.id) ? NodeFS.realpathSync(resolved.id) : resolved.id,
+          );
+        if (shared) return { id: shared, external: true };
+      },
+    },
     // Native views rely on the same compiler memoization as the upstream web build.
     react({ compiler: true }),
     {
@@ -194,7 +222,7 @@ export default {
     lib: {
       entry: process.env.T3_WORKBENCH_BUILD
         ? { workbench: path("./src/workbench.ts") }
-        : { index: path("./src/index.tsx") },
+        : { index: path("./src/index.tsx"), ...i18nEntries },
       formats: ["es"],
       fileName: (_format, entryName) => `${entryName}.js`,
       cssFileName: "style",

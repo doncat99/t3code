@@ -17,6 +17,7 @@ let requestedLocale: ReturnType<typeof resolveWebLocaleSelection> = {
   formattingLocale: undefined,
 };
 let hostLanguageObserver: MutationObserver | undefined;
+let started = false;
 
 function activateLocale(locale: string): void {
   if (requestedLocale.catalogLocale !== locale) return;
@@ -43,6 +44,8 @@ function applyLanguageSetting(): void {
 }
 
 export function startI18n(): void {
+  if (started) return;
+  started = true;
   initializeI18n();
   if (import.meta.env.T3_CONVERSATION_EMBEDDED) {
     hostLanguageObserver?.disconnect();

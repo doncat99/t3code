@@ -1,4 +1,5 @@
 import * as NodeZlib from "node:zlib";
+import * as NodeFS from "node:fs";
 
 import { vite as gtCompiler } from "@generaltranslation/compiler";
 import react from "@vitejs/plugin-react";
@@ -115,6 +116,19 @@ const browserTestApiPort = 20_000 + ((Hash.string(import.meta.dirname) >>> 0) % 
 
 const browserTestProject = {
   extends: true,
+  define: {
+    "import.meta.env.T3_TEST_BUILT_UI": JSON.stringify(process.env.T3_TEST_BUILT_UI === "1"),
+    "import.meta.env.T3_TEST_UI_ROOT": JSON.stringify(
+      new URL("../../packages/conversation-ui/", import.meta.url).pathname,
+    ),
+    "import.meta.env.T3_TEST_WORKBENCH_RUNTIME": JSON.stringify(
+      process.env.T3_TEST_BUILT_UI === "1"
+        ? NodeFS.readdirSync(
+            new URL("../../packages/conversation-ui/dist-workbench/", import.meta.url),
+          ).find((name) => /^workbenchRuntime-.*\.js$/.test(name))
+        : "",
+    ),
+  },
   // Pre-bundle lazy browser and worker dependencies to avoid mid-run reloads.
   optimizeDeps: {
     include: [
@@ -152,7 +166,7 @@ const browserTestProject = {
     name: "browser",
     include: ["src/**/*.browser.test.{ts,tsx}"],
     hookTimeout: 15_000,
-    testTimeout: 15_000,
+    testTimeout: process.env.T3_TEST_BUILT_UI === "1" ? 60_000 : 15_000,
     setupFiles: ["./test/browserSetup.ts"],
     api: { port: browserTestApiPort, strictPort: false },
     browser: {

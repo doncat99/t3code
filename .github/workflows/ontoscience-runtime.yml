@@ -71,6 +71,8 @@ jobs:
           vp run --filter @t3tools/conversation-ui build
           T3_WORKBENCH_BUILD=1 vp run --filter @t3tools/conversation-ui build
           node --experimental-strip-types --test packages/conversation-ui/tests/native-markdown.test.ts
+          vp exec --filter @t3tools/web playwright install chromium
+          T3_TEST_BUILT_UI=1 vp test run apps/web/src/i18n/runtime.browser.test.ts
           package="$RUNNER_TEMP/t3-conversation-ui"
           mkdir -p "$package"
           cp -R packages/conversation-ui/dist "$package/dist"
