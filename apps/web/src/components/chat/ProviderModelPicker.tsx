@@ -35,13 +35,23 @@ import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { readWorkbenchHost } from "../../workbenchHost";
-import { BrainIcon, ChevronRightIcon, EyeIcon, PaperclipIcon, WrenchIcon } from "lucide-react";
+import {
+  ArrowDownToDot,
+  ArrowUpFromDot,
+  CircleFadingArrowUp,
+  BrainIcon,
+  ChevronRightIcon,
+  EyeIcon,
+  ImageIcon,
+  PaperclipIcon,
+  WrenchIcon,
+} from "lucide-react";
 
 type ModelPricing = NonNullable<ModelDetails["pricing"]>;
 type ModelPricingUnit = ModelPricing["units"][number];
 
 const PRICING_UNIT_SUFFIXES: Record<ModelPricingUnit["unit"], string> = {
-  image: "/image",
+  image: "/img",
   megapixel: "/MP",
   millionCharacters: "/M chars",
   millionTokens: "/M tokens",
@@ -141,6 +151,20 @@ function ModelPricingGroupLabel(props: { group: string }) {
   }
 }
 
+const PRICING_UNIT_ICONS: Partial<Record<ModelPricingUnit["name"], typeof ArrowUpFromDot>> = {
+  audioInput: ArrowUpFromDot,
+  audioInput_cacheRead: CircleFadingArrowUp,
+  audioOutput: ArrowDownToDot,
+  imageGeneration: ImageIcon,
+  imageInput: ArrowUpFromDot,
+  imageInput_cacheRead: CircleFadingArrowUp,
+  imageOutput: ArrowDownToDot,
+  textInput: ArrowUpFromDot,
+  textInput_cacheRead: CircleFadingArrowUp,
+  textInput_cacheWrite: CircleFadingArrowUp,
+  textOutput: ArrowDownToDot,
+};
+
 function ModelPricingUnitValue(props: {
   currency?: ModelPricing["currency"];
   unit: ModelPricingUnit;
@@ -150,10 +174,11 @@ function ModelPricingUnitValue(props: {
   if (unit.strategy === "free") return <T>Free</T>;
   if (unit.strategy === "fixed") {
     return (
-      <span className="inline-flex items-center gap-1">
+      <span className="inline-flex items-baseline gap-1">
         {typeof unit.originalRate === "number" && unit.originalRate > unit.rate ? (
           <del className="text-muted-foreground">
             {formatModelPrice(unit.originalRate, currency)}
+            {suffix}
           </del>
         ) : null}
         <span>
@@ -163,44 +188,18 @@ function ModelPricingUnitValue(props: {
       </span>
     );
   }
-  if (unit.strategy === "tiered") {
-    return (
-      <span className="grid justify-items-end gap-0.5">
-        {unit.tiers.map((tier, index) => {
-          const previous = unit.tiers[index - 1];
-          const bound =
-            tier.upTo === "infinity"
-              ? previous && previous.upTo !== "infinity"
-                ? `>${new Intl.NumberFormat().format(previous.upTo)}`
-                : ""
-              : `<=${new Intl.NumberFormat().format(tier.upTo)}`;
-          return (
-            <span key={`${tier.upTo}:${tier.rate}`}>
-              {bound ? <span className="me-1 text-muted-foreground">{bound}</span> : null}
-              {formatModelPrice(tier.rate, currency)}
-              {suffix}
-            </span>
-          );
-        })}
-      </span>
-    );
-  }
+  const rates =
+    unit.strategy === "tiered"
+      ? unit.tiers.map((tier) => tier.rate)
+      : Object.values(unit.lookup.prices).sort((left, right) => left - right);
+  const first = rates[0];
+  const last = rates.at(-1);
   return (
-    <span className="grid justify-items-end gap-0.5">
-      {unit.lookup.pricingParams.length ? (
-        <span className="text-muted-foreground">
-          <T>By</T> {unit.lookup.pricingParams.join(", ")}
-        </span>
-      ) : null}
-      {Object.entries(unit.lookup.prices)
-        .sort(([left], [right]) => left.localeCompare(right))
-        .map(([key, rate]) => (
-          <span key={key}>
-            <span className="me-1 text-muted-foreground">{key}</span>
-            {formatModelPrice(rate, currency)}
-            {suffix}
-          </span>
-        ))}
+    <span>
+      {typeof first === "number" && typeof last === "number"
+        ? `${formatModelPrice(first, currency)} ~ ${formatModelPrice(last, currency)}`
+        : "-"}
+      {suffix}
     </span>
   );
 }
@@ -213,12 +212,15 @@ function ModelPricingDetails(props: { pricing: ModelPricing }) {
       <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
         <span aria-hidden="true" className="h-3.5 w-0.5 rounded-full bg-warning" />
         <T>Pricing</T>
-        <span className="ms-auto text-xs">
+        <span className="ms-auto text-xs group-open/pricing:hidden">
           <T>
             <Var>{groups.reduce((count, group) => count + group.units.length, 0)}</Var> rates
           </T>
         </span>
-        <ChevronRightIcon aria-hidden="true" className="size-3.5 group-open/pricing:rotate-90" />
+        <ChevronRightIcon
+          aria-hidden="true"
+          className="ms-auto size-3.5 group-open/pricing:rotate-90"
+        />
       </summary>
       <div className="space-y-1">
         {groups.map(({ group, units }) => (
@@ -228,16 +230,20 @@ function ModelPricingDetails(props: { pricing: ModelPricing }) {
                 <ModelPricingGroupLabel group={group} />
               </h3>
             ) : null}
-            {units.map((unit) => (
-              <div className={rowClassName} key={unit.name}>
-                <span>
-                  <ModelPricingUnitLabel name={unit.name} />
-                </span>
-                <span className="shrink-0 font-medium">
-                  <ModelPricingUnitValue currency={props.pricing.currency} unit={unit} />
-                </span>
-              </div>
-            ))}
+            {units.map((unit) => {
+              const Icon = PRICING_UNIT_ICONS[unit.name];
+              return (
+                <div className={rowClassName} key={unit.name}>
+                  <span className="inline-flex shrink-0 items-center gap-1.5 text-muted-foreground">
+                    {Icon ? <Icon aria-hidden="true" className="size-3.5" /> : null}
+                    <ModelPricingUnitLabel name={unit.name} />
+                  </span>
+                  <div className="min-w-0 text-muted-foreground">
+                    <ModelPricingUnitValue currency={props.pricing.currency} unit={unit} />
+                  </div>
+                </div>
+              );
+            })}
           </section>
         ))}
         {typeof props.pricing.approximatePricePerImage === "number" ? (
@@ -736,7 +742,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                 {picker}
                 <div
                   data-model-picker-effort
-                  className="flex min-h-0 w-128 flex-col overflow-y-auto sm:shrink-0 border-l border-border/70 bg-popover max-sm:max-h-80 max-sm:w-full max-sm:border-t max-sm:border-l-0"
+                  className="flex min-h-0 w-[410px] flex-col overflow-y-auto sm:shrink-0 border-l border-border/70 bg-popover max-sm:max-h-80 max-sm:w-full max-sm:border-t max-sm:border-l-0"
                   onKeyDown={(event) => {
                     if ((event.target as HTMLElement).closest(".ant-slider")) return;
                     if (event.key !== "ArrowLeft" || event.altKey || event.ctrlKey || event.metaKey)
