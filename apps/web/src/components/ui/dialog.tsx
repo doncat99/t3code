@@ -1,4 +1,3 @@
-import { workbenchPortalContainer } from "~/workbenchHost";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { useRender } from "@base-ui/react/use-render";
 import { useGT } from "gt-react";
@@ -23,6 +22,7 @@ import {
   DIALOG_POPUP_CLASS,
 } from "~/components/ui/dialog-styles";
 import { ScrollArea } from "~/components/ui/scroll-area";
+import { usePortalContainer } from "./portal-container";
 
 const ControlledOpenContext = createContext<boolean | undefined>(undefined);
 
@@ -66,7 +66,9 @@ function useDialogActionInitialFocus() {
   return { popupRef, initialFocus };
 }
 
-const DialogPortal = DialogPrimitive.Portal;
+function DialogPortal(props: DialogPrimitive.Portal.Props) {
+  return <DialogPrimitive.Portal container={usePortalContainer()} {...props} />;
+}
 
 function DialogTrigger(props: DialogPrimitive.Trigger.Props) {
   return <DialogPrimitive.Trigger data-slot="dialog-trigger" {...props} />;
@@ -158,7 +160,7 @@ function DialogPopup({
   // macOS has no CSS window-controls overlay, so use the platform titlebar height.
   const nativeTitlebarHeight = useNativeTitlebarHeight();
   return (
-    <DialogPortal container={workbenchPortalContainer()}>
+    <DialogPortal>
       {/* Media opens from inside other overlays (a composer chip, a popover), so it sits above them. */}
       <DialogBackdrop className={variant === "media" ? "z-[60]" : undefined} variant={variant} />
       <DialogViewport

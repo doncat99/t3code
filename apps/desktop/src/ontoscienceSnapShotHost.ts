@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Embedding boundary persists settings before constructing the native Effect runtime.
+// oxlint-disable effecttsgo/node-builtin-import -- Embedding boundary persists settings before constructing the native Effect runtime.
 /** Native SnapShots embedded in the OntoScience Electron window, without the T3 shell. */
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

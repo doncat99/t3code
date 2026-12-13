@@ -1,4 +1,5 @@
 // @ts-nocheck Build-time helper test intentionally uses Node APIs.
+// oxlint-disable effecttsgo/node-builtin-import -- Inventory tests exercise native filesystem and Git archive boundaries.
 /* oxlint-disable t3code/namespace-node-imports -- test exercises Node filesystem APIs */
 import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";

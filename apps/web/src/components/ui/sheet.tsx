@@ -1,4 +1,3 @@
-import { workbenchPortalContainer } from "~/workbenchHost";
 import { Dialog as SheetPrimitive } from "@base-ui/react/dialog";
 import { useGT } from "gt-react";
 import { XIcon } from "lucide-react";
@@ -6,6 +5,7 @@ import type { CSSProperties } from "react";
 import { cn } from "~/lib/utils";
 import { Button } from "~/components/ui/button";
 import { ControlledOpenContext, renderRetainedPopup } from "~/components/ui/dialog";
+import { usePortalContainer } from "./portal-container";
 
 function Sheet<Payload>(props: SheetPrimitive.Root.Props<Payload>) {
   return (
@@ -15,7 +15,9 @@ function Sheet<Payload>(props: SheetPrimitive.Root.Props<Payload>) {
   );
 }
 
-const SheetPortal = SheetPrimitive.Portal;
+function SheetPortal(props: SheetPrimitive.Portal.Props) {
+  return <SheetPrimitive.Portal container={usePortalContainer()} {...props} />;
+}
 
 function SheetBackdrop({ className, ...props }: SheetPrimitive.Backdrop.Props) {
   return (
@@ -81,7 +83,7 @@ function SheetPopup({
   const instant = transitionDurationMs === 0;
 
   return (
-    <SheetPortal container={workbenchPortalContainer()} keepMounted={keepMounted}>
+    <SheetPortal keepMounted={keepMounted}>
       <SheetBackdrop
         className={
           instant

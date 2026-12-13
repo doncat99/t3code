@@ -1,4 +1,5 @@
 // @ts-nocheck Build-time archive helper intentionally uses Node APIs.
+// oxlint-disable effecttsgo/node-builtin-import -- Artifact inventory uses Node streams and synchronous Git subprocesses outside an Effect runtime.
 /* oxlint-disable t3code/namespace-node-imports -- archive builder uses Node filesystem APIs */
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";

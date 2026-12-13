@@ -13,7 +13,14 @@
     "build": "vp build --config vite.config.ts"
   },
   "devDependencies": {
-    "css-tree": "3.2.1"
+    "@legendapp/list": "catalog:",
+    "@t3tools/contracts": "workspace:*",
+    "@tanstack/react-router": "^1.160.2",
+    "@types/css-tree": "^2.3.11",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "css-tree": "3.2.1",
+    "vite-plus": "catalog:"
   },
   "peerDependencies": {
     "react": ">=19",

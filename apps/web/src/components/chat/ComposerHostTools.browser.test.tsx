@@ -1,12 +1,18 @@
 import { expect, it, vi } from "vite-plus/test";
 import { act, render } from "../../../test/render";
+import { configureWorkbenchHost } from "../../workbenchHost";
+import { ComposerHostTools } from "./ComposerHostTools";
 
-const host = vi.hoisted(() => ({
+const host = {
   onComposerToolsChange: vi.fn(),
   onComposerToolsUnmount: vi.fn(),
-}));
-vi.mock("../../workbenchHost", () => ({ readWorkbenchHost: () => host }));
-import { ComposerHostTools } from "./ComposerHostTools";
+};
+configureWorkbenchHost({
+  httpBaseUrl: "http://localhost",
+  wsBaseUrl: "ws://localhost",
+  readBearerToken: async () => "",
+  ...host,
+});
 
 it("updates the embedding slot with the active thread and releases it on unmount", async () => {
   const first = {

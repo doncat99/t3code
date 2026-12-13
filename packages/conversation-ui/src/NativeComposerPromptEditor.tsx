@@ -45,7 +45,7 @@ export function NativeComposerPromptEditor({
   return (
     <NativeConversationProvider>
       <ComposerPromptEditorTiptap
-        testId={testId}
+        {...(testId === undefined ? {} : { testId })}
         value={value}
         cursor={Math.min(cursor, value.length)}
         contextRecords={EMPTY_CONTEXT}
@@ -53,12 +53,12 @@ export function NativeComposerPromptEditor({
         richTextEnabled
         disabled={disabled}
         placeholder={placeholder}
-        ariaLabel={ariaLabel}
-        className={className}
-        containerClassName={containerClassName}
-        draftKey={draftKey}
-        suggestionListId={suggestionListId}
-        activeSuggestionId={activeSuggestionId}
+        {...(ariaLabel === undefined ? {} : { ariaLabel })}
+        {...(className === undefined ? {} : { className })}
+        {...(containerClassName === undefined ? {} : { containerClassName })}
+        {...(draftKey === undefined ? {} : { draftKey })}
+        {...(suggestionListId === undefined ? {} : { suggestionListId })}
+        {...(activeSuggestionId === undefined ? {} : { activeSuggestionId })}
         editorRef={editorRef ?? internalRef}
         onChange={(nextValue, nextCursor, _expanded, _adjacent, _ids, textChanged) => {
           setCursor(nextCursor);

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Standalone Node artifact builder uses native filesystem and path APIs.
+// oxlint-disable effecttsgo/node-builtin-import -- Standalone Node artifact builder uses native filesystem and path APIs.
 /** Build native SnapShots and its isolated helper workers for OntoScience. */
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

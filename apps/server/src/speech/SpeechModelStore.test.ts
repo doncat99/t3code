@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - isolated tests restore file timestamps to reproduce stale admission.
+// oxlint-disable effecttsgo/node-builtin-import -- Isolated tests restore file timestamps to reproduce stale admission.
 import * as NodeFSP from "node:fs/promises";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";

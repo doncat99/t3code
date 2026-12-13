@@ -4,11 +4,6 @@ import { T, useGT } from "gt-react";
 import { render } from "../../test/render";
 import { I18nProvider } from "./I18nProvider";
 
-vi.mock("../hooks/useSettings", () => ({
-  getClientSettings: vi.fn(() => ({ language: "en-US" })),
-  subscribeClientSettings: vi.fn(() => () => undefined),
-}));
-
 import { getI18nSnapshot, startI18n } from "./runtime";
 
 describe("embedded i18n runtime", () => {

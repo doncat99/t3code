@@ -67,14 +67,15 @@ export const hostTokenCommand = Command.make("host-token", {
         .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Broker))));
       const token = yield* Effect.tryPromise({
         try: () => fetchHostedCredential(broker),
-        catch: () => new ThreadUsageError({ detail: "Host credential unavailable." }),
+        catch: (cause) => new ThreadUsageError({ detail: "Host credential unavailable.", cause }),
       });
       yield* Console.log(token);
     }).pipe(
       Effect.mapError(
-        () =>
+        (cause) =>
           new ThreadUsageError({
             detail: "Host credential unavailable. Sign in to the host application.",
+            cause,
           }),
       ),
       reportThreadErrors,

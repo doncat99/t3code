@@ -58,7 +58,7 @@ export default function LevelSlider({
         step={1}
         tooltip={{ open: false }}
         value={resolvedIndex}
-        disabled={disabled}
+        disabled={disabled ?? false}
         onChange={(index) => {
           const next = levels[index];
           if (next !== undefined) onChange?.(next);

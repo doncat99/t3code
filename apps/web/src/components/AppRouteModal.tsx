@@ -1,4 +1,3 @@
-import { workbenchPortalContainer } from "~/workbenchHost";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { T, useGT } from "gt-react";
 import { XIcon } from "lucide-react";
@@ -19,6 +18,7 @@ import { useCloseAppModal } from "./sidebar/mainAppLocation";
 import { GlobalVoiceInputIndicator } from "./chat/GlobalVoiceInputIndicator";
 import { Button } from "./ui/button";
 import { DialogBackdrop } from "./ui/dialog";
+import { usePortalContainer } from "./ui/portal-container";
 import { closeOpenPopups } from "./ui/open-popups";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
@@ -37,6 +37,7 @@ export function AppRouteModal({
   children: ReactNode;
 }) {
   const closeAppModal = useCloseAppModal();
+  const portalContainer = usePortalContainer();
   const [open, setOpen] = useState(true);
   // Text selection that ends on the backdrop is not a dismissal.
   const backdropPressRef = useRef(false);
@@ -105,7 +106,7 @@ export function AppRouteModal({
         if (!nextOpen) void closeAppModal();
       }}
     >
-      <DialogPrimitive.Portal container={workbenchPortalContainer()}>
+      <DialogPrimitive.Portal container={portalContainer}>
         <DialogBackdrop />
         <DialogPrimitive.Viewport
           style={

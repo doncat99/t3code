@@ -89,6 +89,7 @@ NodeTest.test("artifact keeps React external and worker URLs statically resolvab
       /new Worker\(new URL\("(\.\/assets\/[^"\n]+)", import\.meta\.url\)\.href/g,
     )) {
       workers++;
+      NodeAssert.ok(match[1]);
       await access(new URL(match[1], root));
     }
   }
@@ -139,6 +140,7 @@ NodeTest.test("workbench shared modules and workers resolve within the artifact"
       /(?:import\s*\(\s*|from\s*|new URL\s*\(\s*)["'\x60](\.\.\/dist\/assets\/[^"'\x60$]+)["'\x60]/g,
     )) {
       shared++;
+      NodeAssert.ok(match[1]);
       await access(new URL(match[1], root));
     }
   }

@@ -1,4 +1,3 @@
-import { workbenchPortalContainer } from "~/workbenchHost";
 import {
   closestCenter,
   DndContext,
@@ -15,6 +14,7 @@ import { useGT, useMessages } from "gt-react";
 import { GripVerticalIcon } from "lucide-react";
 import { memo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { usePortalContainer } from "../ui/portal-container";
 
 import { updateClientSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
@@ -48,6 +48,7 @@ export function ThreadDetailsBlocks(props: {
 }) {
   const gt = useGT();
   const m = useMessages();
+  const portalContainer = usePortalContainer();
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -209,7 +210,7 @@ export function ThreadDetailsBlocks(props: {
             </div>
           ) : null}
         </DragOverlay>,
-        workbenchPortalContainer(),
+        portalContainer ?? document.body,
       )}
     </DndContext>
   );

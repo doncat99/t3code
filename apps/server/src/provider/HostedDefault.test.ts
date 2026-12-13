@@ -4,6 +4,9 @@ import * as Schema from "effect/Schema";
 import { HostedDefault, hostedDefaultEnvironment, hostedDefaultInstance } from "./HostedDefault.ts";
 import { tokenizeCliArgs } from "@t3tools/shared/cliArgs";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import { HttpClient } from "effect/http";
+import * as ModelManifest from "./ModelManifest.ts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -30,6 +33,20 @@ const input = {
 };
 const decodeHostedDefault = Schema.decodeUnknownSync(HostedDefault);
 const decodeHostedDefaultEffect = Schema.decodeUnknownEffect(HostedDefault);
+const installationLayer = (baseDir: string) =>
+  Layer.effect(
+    CodexInstallation.CodexInstallation,
+    CodexInstallation.makeCodexInstallation({ baseDir }),
+  ).pipe(
+    Layer.provide(ModelManifest.layerTest),
+    Layer.provide(NodeCrypto.layer),
+    Layer.provide(
+      Layer.succeed(
+        HttpClient.HttpClient,
+        HttpClient.make(() => Effect.die("Explicit host binary must not trigger a download")),
+      ),
+    ),
+  );
 
 describe("HostedDefault", () => {
   it.effect("refreshes the host manifest without dropping personal providers", () =>
@@ -69,12 +86,7 @@ describe("HostedDefault", () => {
           Effect.provide(
             Layer.merge(
               ServerSettingsService.layerTest({ providerInstances: { [personalId]: personal } }),
-              Layer.mock(CodexInstallation.CodexInstallation)({
-                managedDirectory: `${root}/managed/codex`,
-                ensureManaged: Effect.die(
-                  "Explicit host binary must not trigger managed installation",
-                ),
-              }),
+              installationLayer(root),
             ),
           ),
         );
@@ -138,20 +150,7 @@ describe("HostedDefault", () => {
         yield* fs.writeFileString(manifest, JSON.stringify({ ...input, homePath }));
         yield* seedHostedDefault().pipe(
           Effect.provideService(HostProcess.Environment, { T3CODE_HOSTED_DEFAULT: manifest }),
-          Effect.provide(
-            Layer.merge(
-              ServerSettingsService.layerTest({}),
-              Layer.mock(CodexInstallation.CodexInstallation)({
-                managedDirectory: `${root}/managed/codex`,
-                ensureManaged: Effect.succeed({
-                  executablePath: "/managed/codex",
-                  source: "managed",
-                  version: "1.0.0",
-                  managedVersionDirectory: "/managed/1.0.0",
-                }),
-              }),
-            ),
-          ),
+          Effect.provide(Layer.merge(ServerSettingsService.layerTest({}), installationLayer(root))),
         );
         expect((yield* fs.stat(homePath)).type).toBe("Directory");
       }),

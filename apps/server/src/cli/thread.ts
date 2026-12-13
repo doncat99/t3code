@@ -4,6 +4,7 @@ import {
   ChatAttachment,
   MessageId,
   OrchestrationV2RunStatus,
+  ModelSelection,
   NonNegativeInt,
   OrchestratorMcpFailure,
   OrchestratorMcpThreadListResult,
@@ -12,6 +13,7 @@ import {
   OrchestratorMcpThreadWaitResult,
   ProjectId,
   RunId,
+  RuntimeRequestId,
   ThreadId,
   TrimmedNonEmptyString,
   type OrchestratorMcpThreadDetail,
@@ -112,6 +114,7 @@ class ThreadToolMissingError extends Schema.TaggedError<ThreadToolMissingError>(
 
 export class ThreadUsageError extends Schema.TaggedError<ThreadUsageError>()("ThreadUsageError", {
   detail: Schema.String,
+  cause: Schema.optional(Schema.Defect()),
 }) {
   override readonly [Runtime.errorReported] = false;
   override get message(): string {
@@ -527,6 +530,10 @@ const readTimeline = Effect.fn("cli.thread.readTimeline")(function* (
   return { thread: page.thread, items };
 });
 
+// After a reconnect, the provider's withdrawn draft can sort after the reply that replaced it.
+const isWithdrawnReply = (item: OrchestratorMcpThreadTimelineItem) =>
+  item.type === "assistant_message" && item.status === "cancelled" && item.text === "";
+
 /**
  * The latest `count` user and assistant messages, oldest first. Positions
  * count every timeline item, so the read starts near the end and widens
@@ -571,6 +578,7 @@ export const readLatestMessages = Effect.fn("cli.thread.readLatestMessages")(fun
         ...page.items.filter(
           (item) =>
             (item.type === "user_message" || item.type === "assistant_message") &&
+            !isWithdrawnReply(item) &&
             (end === undefined || item.position < end),
         ),
       );
@@ -626,7 +634,10 @@ const runResultText = Effect.fn("cli.thread.runResultText")(function* (
     threadId,
     type === "assistant_message" ? "messages" : "activity",
   );
-  const item = items.findLast((candidate) => candidate.runId === runId && candidate.type === type);
+  const item = items.findLast(
+    (candidate) =>
+      candidate.runId === runId && candidate.type === type && !isWithdrawnReply(candidate),
+  );
   return item === undefined ? null : yield* readFullText(tools, threadId, item);
 });
 
@@ -967,11 +978,24 @@ const messageArgument = Argument.String("message").pipe(
 );
 const threadArgument = Argument.String("thread").pipe(Argument.withDescription("Thread id."));
 
+const providerFlag = Flag.String("provider").pipe(
+  Flag.withDescription("Provider instance id. Pass with --model."),
+  Flag.optional,
+);
+const modelOptionFlag = Flag.String("option").pipe(
+  Flag.withDescription(
+    "Model option as id=value (Codex: reasoningEffort=high; Claude: effort=high). Ids depend on the model. Repeat for more. Needs --provider and --model.",
+  ),
+  Flag.atLeast(0),
+);
+
 const decodeThreadIdValue = Schema.decodeUnknownEffect(ThreadId);
 const decodeTitle = Schema.decodeUnknownEffect(TrimmedNonEmptyString);
 const decodeThreadId = (value: string) =>
   decodeThreadIdValue(value.trim()).pipe(
-    Effect.mapError(() => new ThreadUsageError({ detail: `'${value}' is not a thread id.` })),
+    Effect.mapError(
+      (cause) => new ThreadUsageError({ detail: `'${value}' is not a thread id.`, cause }),
+    ),
   );
 
 const threadListCommand = Command.make("list", {
@@ -1005,7 +1029,8 @@ const threadListCommand = Command.make("list", {
           return yield* printJson(threads);
         }
         for (const thread of threads) {
-          yield* Console.log(`${thread.threadId}  ${thread.status.padEnd(11)}  ${thread.title}`);
+          const status = thread.waitingForInput === true ? "needs input" : thread.status;
+          yield* Console.log(`${thread.threadId}  ${status.padEnd(11)}  ${thread.title}`);
         }
       }),
     ).pipe(reportThreadErrors),
@@ -1051,7 +1076,8 @@ export const withLaunchAttachments = Effect.fn("cli.thread.withLaunchAttachments
         sizeBytes: Number(stat.size),
       }).pipe(
         Effect.mapError(
-          () => new ThreadUsageError({ detail: `Invalid attachment size or name: ${filename}` }),
+          (cause) =>
+            new ThreadUsageError({ detail: `Invalid attachment size or name: ${filename}`, cause }),
         ),
       );
       if (stat.type !== "File")
@@ -1133,20 +1159,12 @@ const threadStartCommand = Command.make("start", {
     ),
     Flag.withDefault(false),
   ),
-  provider: Flag.String("provider").pipe(
-    Flag.withDescription("Provider instance id. Pass with --model."),
-    Flag.optional,
-  ),
+  provider: providerFlag,
   model: Flag.String("model").pipe(
     Flag.withDescription("Model slug. Defaults to the project's default model."),
     Flag.optional,
   ),
-  option: Flag.String("option").pipe(
-    Flag.withDescription(
-      "Model option as id=value (Codex: reasoningEffort=high; Claude: effort=high). Ids depend on the model. Repeat for more. Needs --provider and --model.",
-    ),
-    Flag.atLeast(0),
-  ),
+  option: modelOptionFlag,
   worktree: Flag.String("worktree").pipe(
     Flag.withDescription(
       "Run in a new git worktree based on this branch, tag, or commit, instead of the project folder.",
@@ -1175,7 +1193,7 @@ const threadStartCommand = Command.make("start", {
       const modelSelection = yield* launchModelSelection(flags);
       const launch = launchTitle(flags.title, message);
       const title = yield* decodeTitle(launch.title).pipe(
-        Effect.mapError(() => new ThreadUsageError({ detail: "The title is empty." })),
+        Effect.mapError((cause) => new ThreadUsageError({ detail: "The title is empty.", cause })),
       );
       yield* withThreadTools(
         flags,
@@ -1222,6 +1240,57 @@ const threadStartCommand = Command.make("start", {
   ),
 );
 
+const PendingRequestList = Schema.Struct({ requestIds: Schema.Array(RuntimeRequestId) });
+const PendingQuestions = Schema.Struct({
+  requestId: RuntimeRequestId,
+  questions: Schema.Array(Schema.Struct({ id: Schema.String })),
+});
+const PendingRequestAnswered = Schema.Struct({ sequence: NonNegativeInt });
+
+/**
+ * A run waiting on a question never reaches a message queued behind it, so the
+ * message answers the question instead, as the app's composer does.
+ */
+const answerPendingQuestion = Effect.fn("cli.thread.answerPendingQuestion")(function* (
+  tools: ThreadTools,
+  threadId: ThreadId,
+  message: string,
+) {
+  const { requestIds } = yield* tools.call(
+    "t3_pending_request",
+    { action: "list", threadId },
+    PendingRequestList,
+  );
+  const [requestId, ...others] = requestIds;
+  if (requestId === undefined) return null;
+  if (others.length > 0) {
+    return yield* new ThreadUsageError({
+      detail: `Thread ${threadId} is waiting on ${requestIds.length} questions. Answer them in T3 Code.`,
+    });
+  }
+  const { questions } = yield* tools.call(
+    "t3_pending_request",
+    { action: "read", threadId, requestId },
+    PendingQuestions,
+  );
+  if (questions.length > 1) {
+    return yield* new ThreadUsageError({
+      detail: `Thread ${threadId} is waiting on ${questions.length} questions. Answer them in T3 Code.`,
+    });
+  }
+  yield* tools.call(
+    "t3_pending_request",
+    {
+      action: "respond",
+      threadId,
+      requestId,
+      answers: Object.fromEntries(questions.map((question) => [question.id, message])),
+    },
+    PendingRequestAnswered,
+  );
+  return requestId;
+});
+
 const threadSendCommand = Command.make("send", {
   mode: Flag.Literals("mode", ["auto", "queue", "steer", "restart"]).pipe(
     Flag.withDescription("How to deliver a message to a busy thread."),
@@ -1236,7 +1305,7 @@ const threadSendCommand = Command.make("send", {
   json: jsonFlag,
 }).pipe(
   Command.withDescription(
-    "Send a message to a thread. Choose queue, steer, restart, or provider-aware auto delivery.",
+    "Send a message to a thread or answer a pending question. Choose queue, steer, restart, or provider-aware auto delivery.",
   ),
   Command.withHandler((flags) =>
     Effect.gen(function* () {
@@ -1261,6 +1330,25 @@ const threadSendCommand = Command.make("send", {
         Effect.fn("cli.thread.send")(function* (tools, origin) {
           // Work already running when this is sent is not this message's to wait for.
           const followWakes = flags.wait ? yield* threadIsIdle(tools, threadId) : false;
+          const requestId =
+            flags.attach.length === 0
+              ? yield* answerPendingQuestion(tools, threadId, message)
+              : null;
+          if (requestId !== null) {
+            if (flags.wait) {
+              const { thread } = yield* tools.call(
+                "t3_thread_read",
+                { threadId, limit: 1, runLimit: 1 },
+                OrchestratorMcpThreadReadResult,
+              );
+              const runId = thread.activeRunId ?? thread.latestRunId;
+              if (runId !== null)
+                return yield* finishRun(tools, { threadId, runId, json: flags.json, followWakes });
+            }
+            return yield* flags.json
+              ? printJson({ threadId, requestId, delivery: "answered" })
+              : Console.log("Answered.");
+          }
           const sent = yield* withLaunchAttachments(
             tools,
             origin,
@@ -1376,6 +1464,58 @@ const threadShowCommand = Command.make("show", {
   ),
 );
 
+const ThreadConfiguration = Schema.Struct({ threadId: ThreadId, modelSelection: ModelSelection });
+const ThreadConfigured = Schema.Struct({ sequence: NonNegativeInt });
+
+const threadConfigureCommand = Command.make("configure", {
+  ...projectLocationFlags,
+  thread: threadArgument,
+  provider: providerFlag,
+  model: Flag.String("model").pipe(
+    Flag.withDescription("Model slug. Pass with --provider."),
+    Flag.optional,
+  ),
+  option: modelOptionFlag,
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription(
+    "Show a thread's provider, model, and options, or change them with --provider and --model.",
+  ),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const threadId = yield* decodeThreadId(flags.thread);
+      const modelSelection = yield* launchModelSelection(flags);
+      yield* withThreadTools(
+        flags,
+        Effect.fn("cli.thread.configure")(function* (tools) {
+          if (modelSelection !== undefined) {
+            yield* tools.call(
+              "t3_thread_configure",
+              { threadId, modelSelection },
+              ThreadConfigured,
+            );
+          }
+          const configuration = yield* tools.call(
+            "t3_thread_configure",
+            { threadId },
+            ThreadConfiguration,
+          );
+          if (flags.json) {
+            return yield* printJson(configuration.modelSelection);
+          }
+          const { instanceId, model, options = [] } = configuration.modelSelection;
+          yield* Console.log(
+            [
+              `${instanceId}/${model}`,
+              ...options.map((option) => `${option.id}=${option.value}`),
+            ].join("  "),
+          );
+        }),
+      );
+    }).pipe(reportThreadErrors),
+  ),
+);
+
 export const threadCommand = Command.make("thread").pipe(
   Command.withDescription("Start, message, and read threads on the running server."),
   Command.withSubcommands([
@@ -1383,5 +1523,6 @@ export const threadCommand = Command.make("thread").pipe(
     threadStartCommand,
     threadSendCommand,
     threadShowCommand,
+    threadConfigureCommand,
   ]),
 );

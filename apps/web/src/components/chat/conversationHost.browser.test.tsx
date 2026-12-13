@@ -1,22 +1,35 @@
 import { expect, it, vi } from "vite-plus/test";
 import { act, render } from "../../../test/render";
-import type { ConversationHost, ConversationHostCommand } from "../../workbenchHost";
-
-const state = vi.hoisted(() => ({ host: undefined as ConversationHost | undefined }));
-vi.mock("../../workbenchHost", () => ({ readWorkbenchHost: () => ({ conversation: state.host }) }));
+import {
+  configureWorkbenchHost,
+  type ConversationHost,
+  type ConversationHostCommand,
+} from "../../workbenchHost";
 import { submitConversationHostTurn, useConversationHost } from "./conversationHost";
+
+const host: ConversationHost = {
+  readContext: async () => null,
+  subscribe: () => () => {},
+  onState: () => {},
+};
+configureWorkbenchHost({
+  httpBaseUrl: "http://localhost",
+  wsBaseUrl: "ws://localhost",
+  readBearerToken: async () => "",
+  conversation: host,
+});
 
 it("stages files-only drafts without replacing existing text and reports failures", async () => {
   let receive: ((command: ConversationHostCommand) => void) | undefined;
   const onState = vi.fn();
-  state.host = {
+  Object.assign(host, {
     readContext: async () => null,
-    subscribe: (_id, listener) => {
+    subscribe: (_id: string, listener: (command: ConversationHostCommand) => void) => {
       receive = listener;
       return () => {};
     },
     onState,
-  };
+  });
   const draft = vi.fn(async (_text: string | undefined, _files?: File[]) => {});
   function Harness() {
     useConversationHost({
@@ -32,7 +45,7 @@ it("stages files-only drafts without replacing existing text and reports failure
     });
     return null;
   }
-  await render(<Harness />);
+  await using _screen = await render(<Harness />);
   const file = new File(["evidence"], "evidence.txt", { type: "text/plain" });
   await act(async () => {
     receive?.({ type: "draft", threadId: "thread", files: [file] });
@@ -67,10 +80,10 @@ it("delegates only explicitly selected business turns with the actual model and 
       options: [{ id: "verbosity", value: "high" }],
     },
   };
-  state.host = { readContext: async () => null, subscribe: () => () => {}, onState: () => {} };
+  delete host.submitTurn;
   expect(await submitConversationHostTurn(event)).toBe(false);
   const submitTurn = vi.fn(async () => true);
-  state.host.submitTurn = submitTurn;
+  host.submitTurn = submitTurn;
   expect(await submitConversationHostTurn(event)).toBe(true);
   expect(submitTurn).toHaveBeenCalledWith(event);
   submitTurn.mockRejectedValueOnce(new Error("Business capability is not ready."));

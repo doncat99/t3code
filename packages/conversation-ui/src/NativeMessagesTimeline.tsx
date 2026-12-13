@@ -2,7 +2,7 @@ import { useRef, type ReactNode } from "react";
 import type { LegendListRef } from "@legendapp/list/react";
 import { ConversationTimeline } from "../../../apps/web/src/components/chat/MessagesTimeline";
 import type { TimelineEntry } from "../../../apps/web/src/session-logic";
-import type { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, MessageId, RunId } from "@t3tools/contracts";
 import { useTimelineFollow } from "../../../apps/web/src/components/chat/useTimelineFollow";
 import { ScrollToEndButton } from "../../../apps/web/src/components/chat/TimelineOverlays";
 import { NativeConversationProvider } from "./NativeConversationProvider";
@@ -34,7 +34,7 @@ export interface NativeMessagesTimelineProps {
   footer?: ReactNode;
 }
 const EMPTY: never[] = [];
-function unsupportedThreadAction() {
+function unsupportedThreadAction(): never {
   throw new Error("The host has not enabled this thread action");
 }
 export function NativeMessagesTimeline({
@@ -51,10 +51,15 @@ export function NativeMessagesTimeline({
   footer,
 }: NativeMessagesTimelineProps) {
   const listRef = useRef<LegendListRef | null>(null);
-  const timelineEntries = entries.map((entry) => ({
+  const timelineEntries: readonly TimelineEntry[] = entries.map((entry) => ({
     ...entry,
     kind: "message" as const,
-  })) as readonly TimelineEntry[];
+    message: {
+      ...entry.message,
+      id: MessageId.make(entry.message.id),
+      runId: entry.message.runId === null ? null : RunId.make(entry.message.runId),
+    },
+  }));
   const follow = useTimelineFollow({
     legendListRef: listRef,
     composerTimelineInset: 0,
@@ -80,7 +85,7 @@ export function NativeMessagesTimeline({
           listRef={listRef}
           timelineEntries={timelineEntries}
           routeThreadKey={threadKey}
-          activeThreadEnvironmentId={environmentId as EnvironmentId}
+          activeThreadEnvironmentId={EnvironmentId.make(environmentId)}
           isWorking={isWorking}
           latestRun={null}
           turnDiffSummaries={EMPTY}

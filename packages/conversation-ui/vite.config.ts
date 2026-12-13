@@ -1,3 +1,5 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Vite build hooks require synchronous native filesystem access.
+import { defineConfig } from "vite-plus";
 import tailwindcss from "../../apps/web/node_modules/@tailwindcss/vite/dist/index.mjs";
 import react from "../../apps/web/node_modules/@vitejs/plugin-react/dist/index.js";
 import { parse, walk, generate } from "css-tree";
@@ -19,7 +21,7 @@ const sharedI18n = new Map(
     `../dist/${name}.js`,
   ]),
 );
-export default {
+export default defineConfig({
   base: "./",
   plugins: [
     {
@@ -160,7 +162,7 @@ export default {
               let parent = rule.parent;
               while (parent) {
                 if (parent.type === "atrule" && /keyframes$/.test(parent.name)) return;
-                parent = parent.parent;
+                parent = parent.parent?.type === "document" ? undefined : parent.parent;
               }
               const selector = parse(rule.selector, { context: "selectorList" });
               walk(selector, (node) => {
@@ -228,4 +230,4 @@ export default {
       cssFileName: "style",
     },
   },
-};
+});
