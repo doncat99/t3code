@@ -196,22 +196,19 @@ it("shows compact pricing details beside native configuration at desktop and mob
   await expect.element(page.getByText("Context Length", { exact: true })).toBeVisible();
   await expect.element(page.getByText("Abilities", { exact: true })).toBeVisible();
   await expect.element(page.getByText("Pricing", { exact: false })).toBeVisible();
-  await expect.element(page.getByText("$3.00", { exact: true })).toBeVisible();
-  const tier = page.getByText("$10.00–$15.00/M tokens", { exact: true });
-  await expect.element(tier).toBeVisible();
-  await expect.element(page.getByText("<=271,999", { exact: true })).not.toBeVisible();
-  await tier.click();
-  await expect.element(page.getByText("<=271,999", { exact: true })).toBeVisible();
-  await expect.element(page.getByText(">271,999", { exact: true })).toBeVisible();
-  await page.getByText("$0.0200–$0.0400/image", { exact: true }).click();
-  await expect.element(page.getByText("resolution", { exact: false })).toBeVisible();
-  await expect.element(page.getByText("high", { exact: false })).toBeVisible();
+  await expect.element(page.getByRole("deletion")).toBeVisible();
+  await expect.element(page.getByText("$10.00 ~ $15.00/M tokens", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("$0.0200 ~ $0.0400/img", { exact: true })).toBeVisible();
+  const pricing = _screen.container.ownerDocument.querySelector("[data-model-pricing]")!;
+  expect(pricing.querySelectorAll("details")).toHaveLength(0);
+  expect(pricing.textContent).not.toContain("271,999");
+  await expect.element(page.getByText(/\d+ rates/)).not.toBeVisible();
   await expect.element(page.getByText("Reasoning intensity")).not.toBeInTheDocument();
   await expect.element(page.getByText("Native model controls")).toBeVisible();
   const detailsColumn = _screen.container.ownerDocument.querySelector<HTMLElement>(
     "[data-model-picker-effort]",
   );
-  expect(detailsColumn!.getBoundingClientRect().width).toBe(410);
+  await expect.poll(() => detailsColumn!.getBoundingClientRect().width).toBe(410);
   await page.viewport(390, 844);
   await expect.poll(() => detailsColumn!.getBoundingClientRect().width).toBeLessThanOrEqual(390);
   expect(detailsColumn!.scrollWidth).toBeLessThanOrEqual(detailsColumn!.clientWidth);

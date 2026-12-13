@@ -42,6 +42,7 @@ import {
   BrainIcon,
   ChevronRightIcon,
   EyeIcon,
+  ImageIcon,
   PaperclipIcon,
   WrenchIcon,
 } from "lucide-react";
@@ -50,7 +51,7 @@ type ModelPricing = NonNullable<ModelDetails["pricing"]>;
 type ModelPricingUnit = ModelPricing["units"][number];
 
 const PRICING_UNIT_SUFFIXES: Record<ModelPricingUnit["unit"], string> = {
-  image: "/image",
+  image: "/img",
   megapixel: "/MP",
   millionCharacters: "/M chars",
   millionTokens: "/M tokens",
@@ -150,7 +151,21 @@ function ModelPricingGroupLabel(props: { group: string }) {
   }
 }
 
-function ModelPricingUnitBreakdown(props: {
+const PRICING_UNIT_ICONS: Partial<Record<ModelPricingUnit["name"], typeof ArrowUpFromDot>> = {
+  audioInput: ArrowUpFromDot,
+  audioInput_cacheRead: CircleFadingArrowUp,
+  audioOutput: ArrowDownToDot,
+  imageGeneration: ImageIcon,
+  imageInput: ArrowUpFromDot,
+  imageInput_cacheRead: CircleFadingArrowUp,
+  imageOutput: ArrowDownToDot,
+  textInput: ArrowUpFromDot,
+  textInput_cacheRead: CircleFadingArrowUp,
+  textInput_cacheWrite: CircleFadingArrowUp,
+  textOutput: ArrowDownToDot,
+};
+
+function ModelPricingUnitValue(props: {
   currency?: ModelPricing["currency"];
   unit: ModelPricingUnit;
 }) {
@@ -159,10 +174,11 @@ function ModelPricingUnitBreakdown(props: {
   if (unit.strategy === "free") return <T>Free</T>;
   if (unit.strategy === "fixed") {
     return (
-      <span className="inline-flex items-center gap-1">
+      <span className="inline-flex items-baseline gap-1">
         {typeof unit.originalRate === "number" && unit.originalRate > unit.rate ? (
           <del className="text-muted-foreground">
             {formatModelPrice(unit.originalRate, currency)}
+            {suffix}
           </del>
         ) : null}
         <span>
@@ -172,77 +188,19 @@ function ModelPricingUnitBreakdown(props: {
       </span>
     );
   }
-  if (unit.strategy === "tiered") {
-    return (
-      <span className="grid justify-items-end gap-0.5">
-        {unit.tiers.map((tier, index) => {
-          const previous = unit.tiers[index - 1];
-          const bound =
-            tier.upTo === "infinity"
-              ? previous && previous.upTo !== "infinity"
-                ? `>${new Intl.NumberFormat().format(previous.upTo)}`
-                : ""
-              : `<=${new Intl.NumberFormat().format(tier.upTo)}`;
-          return (
-            <span key={`${tier.upTo}:${tier.rate}`}>
-              {bound ? <span className="me-1 text-muted-foreground">{bound}</span> : null}
-              {formatModelPrice(tier.rate, currency)}
-              {suffix}
-            </span>
-          );
-        })}
-      </span>
-    );
-  }
-  return (
-    <span className="grid justify-items-end gap-0.5">
-      {unit.lookup.pricingParams.length ? (
-        <span className="text-muted-foreground">
-          <T>By</T> {unit.lookup.pricingParams.join(", ")}
-        </span>
-      ) : null}
-      {Object.entries(unit.lookup.prices)
-        .sort(([left], [right]) => left.localeCompare(right))
-        .map(([key, rate]) => (
-          <span key={key}>
-            <span className="me-1 text-muted-foreground">{key}</span>
-            {formatModelPrice(rate, currency)}
-            {suffix}
-          </span>
-        ))}
-    </span>
-  );
-}
-
-function ModelPricingUnitValue(props: {
-  currency?: ModelPricing["currency"];
-  unit: ModelPricingUnit;
-}) {
-  const { unit, currency } = props;
-  if (unit.strategy === "free" || unit.strategy === "fixed") {
-    return <ModelPricingUnitBreakdown {...props} />;
-  }
   const rates =
     unit.strategy === "tiered"
       ? unit.tiers.map((tier) => tier.rate)
-      : Object.values(unit.lookup.prices);
-  if (rates.length === 0) return null;
-  const minimum = Math.min(...rates);
-  const maximum = Math.max(...rates);
-  const range =
-    minimum === maximum
-      ? formatModelPrice(minimum, currency)
-      : `${formatModelPrice(minimum, currency)}–${formatModelPrice(maximum, currency)}`;
+      : Object.values(unit.lookup.prices).sort((left, right) => left - right);
+  const first = rates[0];
+  const last = rates.at(-1);
   return (
-    <details className="text-right">
-      <summary className="cursor-pointer rounded-sm focus-visible:outline-2 focus-visible:outline-ring">
-        {range}
-        {PRICING_UNIT_SUFFIXES[unit.unit]}
-      </summary>
-      <div className="pt-1 text-muted-foreground">
-        <ModelPricingUnitBreakdown {...props} />
-      </div>
-    </details>
+    <span>
+      {typeof first === "number" && typeof last === "number"
+        ? `${formatModelPrice(first, currency)} ~ ${formatModelPrice(last, currency)}`
+        : "-"}
+      {suffix}
+    </span>
   );
 }
 
@@ -254,12 +212,15 @@ function ModelPricingDetails(props: { pricing: ModelPricing }) {
       <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
         <span aria-hidden="true" className="h-3.5 w-0.5 rounded-full bg-warning" />
         <T>Pricing</T>
-        <span className="ms-auto text-xs">
+        <span className="ms-auto text-xs group-open/pricing:hidden">
           <T>
             <Var>{groups.reduce((count, group) => count + group.units.length, 0)}</Var> rates
           </T>
         </span>
-        <ChevronRightIcon aria-hidden="true" className="size-3.5 group-open/pricing:rotate-90" />
+        <ChevronRightIcon
+          aria-hidden="true"
+          className="ms-auto size-3.5 group-open/pricing:rotate-90"
+        />
       </summary>
       <div className="space-y-1">
         {groups.map(({ group, units }) => (
@@ -269,23 +230,20 @@ function ModelPricingDetails(props: { pricing: ModelPricing }) {
                 <ModelPricingGroupLabel group={group} />
               </h3>
             ) : null}
-            {units.map((unit) => (
-              <div className={rowClassName} key={unit.name}>
-                <span className="inline-flex shrink-0 items-center gap-1.5 text-muted-foreground">
-                  {unit.name.includes("cache") ? (
-                    <CircleFadingArrowUp aria-hidden="true" className="size-3.5" />
-                  ) : unit.name.toLowerCase().includes("input") ? (
-                    <ArrowUpFromDot aria-hidden="true" className="size-3.5" />
-                  ) : (
-                    <ArrowDownToDot aria-hidden="true" className="size-3.5" />
-                  )}
-                  <ModelPricingUnitLabel name={unit.name} />
-                </span>
-                <div className="min-w-0 font-medium">
-                  <ModelPricingUnitValue currency={props.pricing.currency} unit={unit} />
+            {units.map((unit) => {
+              const Icon = PRICING_UNIT_ICONS[unit.name];
+              return (
+                <div className={rowClassName} key={unit.name}>
+                  <span className="inline-flex shrink-0 items-center gap-1.5 text-muted-foreground">
+                    {Icon ? <Icon aria-hidden="true" className="size-3.5" /> : null}
+                    <ModelPricingUnitLabel name={unit.name} />
+                  </span>
+                  <div className="min-w-0 text-muted-foreground">
+                    <ModelPricingUnitValue currency={props.pricing.currency} unit={unit} />
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </section>
         ))}
         {typeof props.pricing.approximatePricePerImage === "number" ? (
