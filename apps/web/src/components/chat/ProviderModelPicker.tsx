@@ -35,7 +35,16 @@ import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { readWorkbenchHost } from "../../workbenchHost";
-import { BrainIcon, ChevronRightIcon, EyeIcon, PaperclipIcon, WrenchIcon } from "lucide-react";
+import {
+  ArrowDownToDot,
+  ArrowUpFromDot,
+  CircleFadingArrowUp,
+  BrainIcon,
+  ChevronRightIcon,
+  EyeIcon,
+  PaperclipIcon,
+  WrenchIcon,
+} from "lucide-react";
 
 type ModelPricing = NonNullable<ModelDetails["pricing"]>;
 type ModelPricingUnit = ModelPricing["units"][number];
@@ -141,7 +150,7 @@ function ModelPricingGroupLabel(props: { group: string }) {
   }
 }
 
-function ModelPricingUnitValue(props: {
+function ModelPricingUnitBreakdown(props: {
   currency?: ModelPricing["currency"];
   unit: ModelPricingUnit;
 }) {
@@ -205,6 +214,38 @@ function ModelPricingUnitValue(props: {
   );
 }
 
+function ModelPricingUnitValue(props: {
+  currency?: ModelPricing["currency"];
+  unit: ModelPricingUnit;
+}) {
+  const { unit, currency } = props;
+  if (unit.strategy === "free" || unit.strategy === "fixed") {
+    return <ModelPricingUnitBreakdown {...props} />;
+  }
+  const rates =
+    unit.strategy === "tiered"
+      ? unit.tiers.map((tier) => tier.rate)
+      : Object.values(unit.lookup.prices);
+  if (rates.length === 0) return null;
+  const minimum = Math.min(...rates);
+  const maximum = Math.max(...rates);
+  const range =
+    minimum === maximum
+      ? formatModelPrice(minimum, currency)
+      : `${formatModelPrice(minimum, currency)}–${formatModelPrice(maximum, currency)}`;
+  return (
+    <details className="text-right">
+      <summary className="cursor-pointer rounded-sm focus-visible:outline-2 focus-visible:outline-ring">
+        {range}
+        {PRICING_UNIT_SUFFIXES[unit.unit]}
+      </summary>
+      <div className="pt-1 text-muted-foreground">
+        <ModelPricingUnitBreakdown {...props} />
+      </div>
+    </details>
+  );
+}
+
 function ModelPricingDetails(props: { pricing: ModelPricing }) {
   const groups = modelPricingGroups(props.pricing);
   const rowClassName = "flex items-center justify-between gap-3 px-2 py-1 text-xs";
@@ -230,12 +271,19 @@ function ModelPricingDetails(props: { pricing: ModelPricing }) {
             ) : null}
             {units.map((unit) => (
               <div className={rowClassName} key={unit.name}>
-                <span>
+                <span className="inline-flex shrink-0 items-center gap-1.5 text-muted-foreground">
+                  {unit.name.includes("cache") ? (
+                    <CircleFadingArrowUp aria-hidden="true" className="size-3.5" />
+                  ) : unit.name.toLowerCase().includes("input") ? (
+                    <ArrowUpFromDot aria-hidden="true" className="size-3.5" />
+                  ) : (
+                    <ArrowDownToDot aria-hidden="true" className="size-3.5" />
+                  )}
                   <ModelPricingUnitLabel name={unit.name} />
                 </span>
-                <span className="shrink-0 font-medium">
+                <div className="min-w-0 font-medium">
                   <ModelPricingUnitValue currency={props.pricing.currency} unit={unit} />
-                </span>
+                </div>
               </div>
             ))}
           </section>
@@ -736,7 +784,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                 {picker}
                 <div
                   data-model-picker-effort
-                  className="flex min-h-0 w-128 flex-col overflow-y-auto sm:shrink-0 border-l border-border/70 bg-popover max-sm:max-h-80 max-sm:w-full max-sm:border-t max-sm:border-l-0"
+                  className="flex min-h-0 w-[410px] flex-col overflow-y-auto sm:shrink-0 border-l border-border/70 bg-popover max-sm:max-h-80 max-sm:w-full max-sm:border-t max-sm:border-l-0"
                   onKeyDown={(event) => {
                     if ((event.target as HTMLElement).closest(".ant-slider")) return;
                     if (event.key !== "ArrowLeft" || event.altKey || event.ctrlKey || event.metaKey)

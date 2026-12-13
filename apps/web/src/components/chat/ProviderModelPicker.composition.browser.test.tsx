@@ -183,7 +183,12 @@ function HostedPicker({ showDetails = false }: { showDetails?: boolean }) {
   );
 }
 
-it("shows model details as rows and keeps native configuration in its own disclosure", async () => {
+it("shows compact pricing details beside native configuration at desktop and mobile widths", async () => {
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  await page.viewport(1280, 900);
+  await using _restoreViewport = {
+    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+  };
   await using _screen = await render(<HostedPicker showDetails />);
   await page.getByRole("button", { name: "Choose hosted model" }).click();
   await expect.element(page.getByText("1.05M tokens")).toBeVisible();
@@ -192,21 +197,24 @@ it("shows model details as rows and keeps native configuration in its own disclo
   await expect.element(page.getByText("Abilities", { exact: true })).toBeVisible();
   await expect.element(page.getByText("Pricing", { exact: false })).toBeVisible();
   await expect.element(page.getByText("$3.00", { exact: true })).toBeVisible();
-  await expect.element(page.getByText("$2.50/M tokens", { exact: true })).toBeVisible();
+  const tier = page.getByText("$10.00–$15.00/M tokens", { exact: true });
+  await expect.element(tier).toBeVisible();
+  await expect.element(page.getByText("<=271,999", { exact: true })).not.toBeVisible();
+  await tier.click();
   await expect.element(page.getByText("<=271,999", { exact: true })).toBeVisible();
   await expect.element(page.getByText(">271,999", { exact: true })).toBeVisible();
+  await page.getByText("$0.0200–$0.0400/image", { exact: true }).click();
   await expect.element(page.getByText("resolution", { exact: false })).toBeVisible();
   await expect.element(page.getByText("high", { exact: false })).toBeVisible();
   await expect.element(page.getByText("Reasoning intensity")).not.toBeInTheDocument();
-  await expect.element(page.getByText("Native model controls")).not.toBeVisible();
+  await expect.element(page.getByText("Native model controls")).toBeVisible();
   const detailsColumn = _screen.container.ownerDocument.querySelector<HTMLElement>(
     "[data-model-picker-effort]",
   );
-  detailsColumn!.scrollTop = detailsColumn!.scrollHeight;
-  await page.getByText("Model Config", { exact: true }).click();
-  await expect.element(page.getByText("Native model controls")).toBeVisible();
-  await page.getByText("Model Config", { exact: true }).click();
-  await expect.element(page.getByText("Native model controls")).not.toBeVisible();
+  expect(detailsColumn!.getBoundingClientRect().width).toBe(410);
+  await page.viewport(390, 844);
+  await expect.poll(() => detailsColumn!.getBoundingClientRect().width).toBeLessThanOrEqual(390);
+  expect(detailsColumn!.scrollWidth).toBeLessThanOrEqual(detailsColumn!.clientWidth);
   await expect.element(page.getByText("vision", { exact: true })).toBeInTheDocument();
 });
 
