@@ -5,8 +5,10 @@
 const VENDOR_CLI_INSTALL_COMMANDS = {
   claudeAgent: {
     binary: "claude",
-    posix: "curl -fsSL https://claude.ai/install.sh | bash",
-    windows: "irm https://claude.ai/install.ps1 | iex",
+    posix:
+      't3_install_file=$(mktemp) || exit 1; trap \'rm -f "$t3_install_file"\' EXIT; t3_install_url=$(curl -fsSL -o "$t3_install_file" -w \'%{url_effective}\' https://claude.ai/install.sh) || exit 1; case "$t3_install_url" in https://claude.com/app-unavailable-in-region*) echo T3_CLAUDE_INSTALL_REGION_UNAVAILABLE >&2; exit 1 ;; esac; bash "$t3_install_file"',
+    windows:
+      "$ErrorActionPreference='Stop'; $t3Response=Invoke-WebRequest -UseBasicParsing https://claude.ai/install.ps1; $t3Url=if ($t3Response.BaseResponse.ResponseUri) { $t3Response.BaseResponse.ResponseUri.AbsoluteUri } else { $t3Response.BaseResponse.RequestMessage.RequestUri.AbsoluteUri }; if ($t3Url -like 'https://claude.com/app-unavailable-in-region*') { [Console]::Error.WriteLine('T3_CLAUDE_INSTALL_REGION_UNAVAILABLE'); exit 1 }; Invoke-Expression $t3Response.Content",
   },
   codex: {
     binary: "codex",

@@ -109,8 +109,37 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("VendorCliInsta
       const started = yield* service.start({ driver: "codex", env });
       const done = yield* finished("codex", started.operationId);
       assert.strictEqual(done.phase, "failed");
-      // Every subscriber sees this message, so it names the CLI and the exit code only.
-      assert.strictEqual(done.message, "The Codex installer failed (exit code 3).");
+      assert.strictEqual(
+        done.message,
+        "The Codex installation command stopped with an error. T3 Code could not confirm installation. Run the official installer in a terminal on this computer to see the detailed error, then retry. Technical detail: installer exit code 3.",
+      );
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.live("does not present a successful script exit as a completed installation", () =>
+    Effect.gen(function* () {
+      const { service, env, finished } = yield* makeHarness("exit 0\n");
+      const started = yield* service.start({ driver: "claudeAgent", env });
+      const done = yield* finished("claudeAgent", started.operationId);
+      assert.strictEqual(done.phase, "failed");
+      assert.include(done.message, "reported success, but T3 Code still cannot find the claude command");
+      assert.include(done.message, "Installation is not complete.");
+      assert.include(done.message, "claude --version");
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.live("explains when Claude's official installer redirects to its regional availability page", () =>
+    Effect.gen(function* () {
+      const { service, env, finished } = yield* makeHarness(
+        `echo T3_CLAUDE_INSTALL_REGION_UNAVAILABLE >&2\nexit 1\n`,
+      );
+      const started = yield* service.start({ driver: "claudeAgent", env });
+      const done = yield* finished("claudeAgent", started.operationId);
+      assert.strictEqual(done.phase, "failed");
+      assert.include(done.message, "redirected to Claude's regional availability page");
+      assert.include(done.message, "network or proxy settings");
+      assert.notInclude(done.message, "exit code");
+      assert.notInclude(done.message, "T3_CLAUDE_INSTALL_REGION_UNAVAILABLE");
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 
