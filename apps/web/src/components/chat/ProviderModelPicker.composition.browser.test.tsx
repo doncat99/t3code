@@ -271,7 +271,7 @@ it("keeps composition keys out of model selection and dismissal", async () => {
   await expect.element(search).not.toBeInTheDocument();
 });
 
-it("leads with the host Default catalog and keeps the trigger free of instance badges", async () => {
+it("opens the active provider catalog while keeping the host provider first", async () => {
   configureWorkbenchHost({
     httpBaseUrl: "http://127.0.0.1:13775",
     wsBaseUrl: "ws://127.0.0.1:13775",
@@ -287,7 +287,7 @@ it("leads with the host Default catalog and keeps the trigger free of instance b
   ).toBeNull();
 
   await page.getByRole("button", { name: "Choose hosted model" }).click();
-  await expect.element(page.getByRole("option", { name: /Default model/ })).toBeVisible();
+  await expect.element(page.getByRole("option", { name: /Codex model/ })).toBeVisible();
   expect(page.getByRole("button", { name: "Favorites" }).elements()).toHaveLength(0);
 
   const providers = screen.container.ownerDocument.querySelectorAll(
@@ -299,6 +299,9 @@ it("leads with the host Default catalog and keeps the trigger free of instance b
     "/branding/ontoscience-symbol.svg",
   );
 
-  await page.getByRole("button", { name: "Codex" }).click();
-  await expect.element(page.getByRole("option", { name: /Codex model/ })).toBeVisible();
+  await page.getByRole("button", { name: "Default", exact: true }).click();
+  await expect.element(page.getByRole("option", { name: /Default model/ })).toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "Choose hosted model" }))
+    .toHaveTextContent("Codex model");
 });

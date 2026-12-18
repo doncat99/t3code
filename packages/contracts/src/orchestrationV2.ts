@@ -49,7 +49,11 @@ import {
   TurnItemId,
 } from "./baseSchemas.ts";
 import { AuthMcpClientAccess } from "./auth.ts";
-import { ChatAttachment } from "./chatAttachment.ts";
+import {
+  ChatAttachment,
+  getProviderAttachmentLimitError,
+  PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
+} from "./chatAttachment.ts";
 import { ThreadGuestShare } from "./guestShare.ts";
 import { StoredThreadTags, ThreadTag } from "./threadTags.ts";
 import { ThreadTitleRegenerationOutcome } from "./threadTitle.ts";
@@ -4334,6 +4338,7 @@ export type OrchestrationV2ServerCommand = OrchestrationV2Command | Orchestratio
 
 export const ORCHESTRATION_V2_WS_METHODS = {
   dispatchCommand: "orchestration.dispatchCommand",
+  hostSendToThread: "orchestration.hostSendToThread",
   getTurnDiff: "orchestration.getTurnDiff",
   getFullThreadDiff: "orchestration.getFullThreadDiff",
   searchThreads: "orchestration.searchThreads",
@@ -4358,6 +4363,27 @@ export const ORCHESTRATION_V2_WS_METHODS = {
   subscribeCommandOutput: "orchestration.subscribeCommandOutput",
   subscribePromptSuggestion: "orchestration.subscribePromptSuggestion",
 } as const;
+
+export const OrchestrationV2HostSendToThreadInput = Schema.Struct({
+  projectId: ProjectId,
+  threadId: ThreadId,
+  commandId: CommandId,
+  messageId: MessageId,
+  text: TrimmedNonEmptyString.check(Schema.isMaxLength(PROVIDER_SEND_TURN_MAX_INPUT_CHARS)),
+  attachments: Schema.Array(ChatAttachment).check(
+    Schema.makeFilter((attachments) => getProviderAttachmentLimitError(attachments) ?? true),
+  ),
+  modelSelection: Schema.optional(ModelSelection),
+  mode: Schema.Literals(["auto", "queue", "steer", "restart"]),
+});
+export type OrchestrationV2HostSendToThreadInput = typeof OrchestrationV2HostSendToThreadInput.Type;
+
+export const OrchestrationV2HostSendToThreadResult = Schema.Struct({
+  threadId: ThreadId,
+  messageId: MessageId,
+  runId: RunId,
+  delivery: Schema.Literals(["started", "queued", "steered", "restarted"]),
+});
 
 export const OrchestrationV2SubscribeCommandOutputInput = Schema.Struct({
   threadId: ThreadId,
@@ -5143,6 +5169,10 @@ export class OrchestrationV2SearchThreadError extends Schema.TaggedError<Orchest
 }
 
 export const OrchestrationV2RpcSchemas = {
+  hostSendToThread: {
+    input: OrchestrationV2HostSendToThreadInput,
+    output: OrchestrationV2HostSendToThreadResult,
+  },
   searchThread: {
     input: OrchestrationV2SearchThreadInput,
     output: OrchestrationV2SearchThreadResult,

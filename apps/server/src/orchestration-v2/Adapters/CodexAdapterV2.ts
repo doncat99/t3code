@@ -1,3 +1,4 @@
+import { hostProviderEnvironment } from "./HostProviderEnvironment.ts";
 import {
   recordCodexSteers,
   type CodexSteerState,
@@ -107,6 +108,8 @@ import type {
 } from "@t3tools/contracts";
 import * as CodexClient from "effect-codex-app-server/client";
 import * as CodexErrors from "effect-codex-app-server/errors";
+
+const encodeConfigString = Schema.encodeSync(Schema.fromJsonString(Schema.String));
 import * as CodexSchema from "effect-codex-app-server/schema";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -1796,6 +1799,7 @@ type CodexSubAgentActivityItem = Extract<
 
 export interface CodexAppServerClientFactoryShape {
   readonly open: (input: {
+    readonly hostProviderExecution?: ProviderAdapter.ProviderAdapterV2TurnInput["hostProviderExecution"];
     readonly instanceId: ProviderInstanceId;
     readonly threadId: ThreadId;
     readonly providerSessionId: OrchestrationV2ProviderSession["id"];
@@ -2239,20 +2243,43 @@ export const layerAppServerClientFactory: Layer.Layer<
     return CodexAppServerClientFactory.of({
       open: Effect.fn("CodexAdapterV2.open")(function* (input) {
         const scope = yield* Scope.Scope;
-        const environment = {
+        const baseEnvironment = {
           ...codexAppServerEnvironment(input.environment),
           ...(input.settings.homePath ? { CODEX_HOME: input.settings.homePath } : {}),
         };
+        const execution = input.hostProviderExecution;
+        const environment =
+          execution === undefined
+            ? baseEnvironment
+            : hostProviderEnvironment(baseEnvironment, execution, "codex", execution.attemptId);
+        const launchArgs = resolveCodexLaunchArgs(input.settings.launchArgs, input.environment);
+        const hostArgs =
+          execution === undefined
+            ? []
+            : [
+                "-c",
+                'model_provider="ontoscience_attempt"',
+                "-c",
+                `model=${encodeConfigString(execution.model)}`,
+                "-c",
+                'model_providers.ontoscience_attempt.name="OntoScience"',
+                "-c",
+                `model_providers.ontoscience_attempt.base_url=${encodeConfigString(execution.endpoint)}`,
+                "-c",
+                'model_providers.ontoscience_attempt.env_key="ONTOSCIENCE_CODEX_ATTEMPT_TOKEN"',
+                "-c",
+                'model_providers.ontoscience_attempt.wire_api="responses"',
+              ];
         const binaryPath = input.settings.binaryPath || "codex";
         const args = yield* resolveCodexAppServerArgs({
           binaryPath,
-          launchArgs: resolveCodexLaunchArgs(input.settings.launchArgs, input.environment),
+          launchArgs,
           cwd: yield* HostProcess.WorkingDirectory,
           environment,
         }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
         const { command, unit } = yield* makeCodexAppServerSpawnCommand({
           command: binaryPath,
-          args,
+          args: [...args, ...hostArgs],
           env: environment,
           threadId: input.threadId,
         }).pipe(Effect.provideService(AgentScope, agentScope));
@@ -2435,6 +2462,9 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 ),
               );
         const client = yield* clientFactory.open({
+          ...(input.hostProviderExecution === undefined
+            ? {}
+            : { hostProviderExecution: input.hostProviderExecution }),
           instanceId: adapterOptions.instanceId,
           threadId: input.threadId,
           providerSessionId: input.providerSessionId,

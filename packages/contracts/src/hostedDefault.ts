@@ -37,7 +37,15 @@ export const HostedDefault = Schema.Struct({
         models.length,
     ),
   ),
-  credential: Schema.Struct({ command: NonEmpty, args: Schema.Array(Schema.String) }),
+  claudeHomePath: NonEmpty,
+  claudeBaseUrl: GatewayUrl,
+  claudeModels: Schema.Array(CustomModelEntry).check(
+    Schema.makeFilter(
+      (models) =>
+        new Set(models.map((model) => (typeof model === "string" ? model : model.slug))).size ===
+        models.length,
+    ),
+  ),
   mcp: Schema.optional(
     Schema.Struct({
       command: NonEmpty,
@@ -47,3 +55,4 @@ export const HostedDefault = Schema.Struct({
 });
 
 export const HOSTED_DEFAULT_INSTANCE_ID = ProviderInstanceId.make("hostDefault");
+export const HOSTED_CLAUDE_INSTANCE_ID = ProviderInstanceId.make("hostClaude");

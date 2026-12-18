@@ -451,10 +451,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
         return props.activeInstanceId;
       }
       if (readWorkbenchHost()) {
-        const hostDefault = instanceEntries.find(
-          (entry) => entry.instanceId === "hostDefault" && isProviderInstancePickerReady(entry),
-        );
-        return hostDefault?.instanceId ?? props.activeInstanceId;
+        return props.activeInstanceId;
       }
       const hasPickableFavorite = favorites.some((favorite) => {
         const entry = instanceEntries.find((entry) => entry.instanceId === favorite.provider);

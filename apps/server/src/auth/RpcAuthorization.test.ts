@@ -924,3 +924,46 @@ it.effect("requires provider management to send /logout through chat", () =>
     ]);
   }).pipe(Effect.scoped),
 );
+
+it.effect("requires provider management for /logout through trusted host send", () =>
+  Effect.gen(function* () {
+    const method = ORCHESTRATION_V2_WS_METHODS.hostSendToThread;
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof method> => tag !== method,
+      ),
+    );
+    const handler = group.toLayerHandler(method, () =>
+      Effect.succeed({
+        threadId: ThreadId.make("thread"),
+        messageId: MessageId.make("message"),
+        runId: RunId.make("run"),
+        delivery: "queued" as const,
+      }),
+    );
+    const input = {
+      projectId: ProjectId.make("project"),
+      threadId: ThreadId.make("thread"),
+      commandId: CommandId.make("command"),
+      messageId: MessageId.make("message"),
+      text: "/logout",
+      attachments: [],
+      mode: "queue" as const,
+    };
+    const operator = yield* RpcTest.makeClient(group).pipe(
+      Effect.provide(Layer.merge(handler, RpcAuthorization.layer([AuthOrchestrationOperateScope]))),
+    );
+    expect(yield* operator[method](input).pipe(Effect.flip)).toMatchObject({
+      requiredPermission: AuthProvidersManageScope,
+    });
+    const manager = yield* RpcTest.makeClient(group).pipe(
+      Effect.provide(
+        Layer.merge(
+          handler,
+          RpcAuthorization.layer([AuthOrchestrationOperateScope, AuthProvidersManageScope]),
+        ),
+      ),
+    );
+    expect(yield* manager[method](input)).toMatchObject({ delivery: "queued" });
+  }).pipe(Effect.scoped),
+);

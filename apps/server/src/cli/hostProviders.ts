@@ -41,7 +41,7 @@ export const readHostProviderSnapshot = Effect.fn("cli.hostProviders.read")(func
   socketUrl: string,
 ) {
   const client = yield* makeHostRpcClient(socketUrl);
-  yield* client[WS_METHODS.serverRefreshProviders]({ hostedDefaultOnly: true });
+  yield* client[WS_METHODS.serverRefreshProviders]({ hostedProvidersOnly: true });
   const snapshot = yield* client[WS_METHODS.serverGetConfig]({});
   return snapshot;
 });

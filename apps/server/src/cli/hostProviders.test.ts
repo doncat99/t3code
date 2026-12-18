@@ -94,7 +94,7 @@ it.live("keeps the RPC socket alive until the native provider snapshot is read",
       keybindingsConfigPath: "/fixture/keys.json",
       keybindings: [],
       issues: [],
-      providers: [provider("hostDefault")],
+      providers: [provider("hostDefault"), provider("hostClaude")],
       availableEditors: [],
       observability: {
         logsDirectoryPath: "/fixture/logs",
@@ -125,7 +125,7 @@ it.live("keeps the RPC socket alive until the native provider snapshot is read",
       }),
     );
     const actual = yield* readHostProviderSnapshot(`ws://127.0.0.1:${address.port}`);
-    expect(actual.providers.map((item) => item.instanceId)).toEqual(["hostDefault"]);
+    expect(actual.providers.map((item) => item.instanceId)).toEqual(["hostDefault", "hostClaude"]);
     expect(methods).toEqual([WS_METHODS.serverRefreshProviders, WS_METHODS.serverGetConfig]);
   }).pipe(Effect.scoped),
 );

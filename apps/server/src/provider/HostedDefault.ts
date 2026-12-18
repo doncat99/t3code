@@ -40,7 +40,7 @@ export const hostedDefaultInstance = (host: typeof HostedDefault.Type) => ({
       // Hosted models use business search tools; provider-hosted search is not part of Chat Completions.
       'web_search="disabled"',
       // This provider ID is durable in Codex rollouts; keep it stable across host restarts.
-      `model_providers.host_default={name="Default",base_url=${JSON.stringify(host.baseUrl)},wire_api="responses",requires_openai_auth=false,supports_websockets=false,auth={command=${JSON.stringify(host.credential.command)},args=${JSON.stringify(host.credential.args)},timeout_ms=10000,refresh_interval_ms=0}}`,
+      `model_providers.host_default={name="Default",base_url=${JSON.stringify(host.baseUrl)},wire_api="responses",requires_openai_auth=false,supports_websockets=false}`,
       ...(host.mcp
         ? [
             `mcp_servers.ontoscience={command=${JSON.stringify(host.mcp.command)},args=${JSON.stringify(host.mcp.args)},enabled=true}`,
@@ -49,6 +49,21 @@ export const hostedDefaultInstance = (host: typeof HostedDefault.Type) => ({
     ]
       .map((value) => `-c ${JSON.stringify(value)}`)
       .join(" "),
+  },
+});
+
+export const hostedClaudeInstance = (host: typeof HostedDefault.Type) => ({
+  driver: ProviderDriverKind.make("claudeAgent"),
+  displayName: "OntoScience",
+  enabled: host.claudeModels.length > 0,
+  config: {
+    enabled: host.claudeModels.length > 0,
+    binaryPath: "claude",
+    homePath: host.claudeHomePath,
+    customModels: host.claudeModels,
+    launchArgs: "",
+    autoCompactWindow: "",
+    idleCompaction: "default" as const,
   },
 });
 
@@ -62,10 +77,12 @@ export const seedHostedDefault = Effect.fn("HostedDefault.seed")(function* () {
     .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(HostedDefault))));
   const settings = yield* Settings.ServerSettingsService;
   yield* fs.makeDirectory(host.homePath, { recursive: true, mode: 0o700 });
+  yield* fs.makeDirectory(host.claudeHomePath, { recursive: true, mode: 0o700 });
   const binaryPath =
     host.binaryPath ??
     (host.models.length === 0
       ? ""
       : (yield* (yield* CodexInstallation.CodexInstallation).ensureManaged).executablePath);
-  return yield* settings.setHostedDefault(hostedDefaultInstance({ ...host, binaryPath }));
+  yield* settings.setHostedDefault(hostedDefaultInstance({ ...host, binaryPath }));
+  return yield* settings.setHostedClaude(hostedClaudeInstance(host));
 });

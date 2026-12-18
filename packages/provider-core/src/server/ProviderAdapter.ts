@@ -570,6 +570,7 @@ export const ProviderAdapterV2Error = Schema.Union([
 export type ProviderAdapterV2Error = typeof ProviderAdapterV2Error.Type;
 
 export interface ProviderAdapterV2OpenSessionInput {
+  readonly hostProviderExecution?: ProviderAdapterV2TurnInput["hostProviderExecution"];
   readonly threadId: ThreadId;
   readonly providerSessionId: ProviderSessionId;
   readonly modelSelection: ModelSelection;
@@ -604,6 +605,13 @@ export interface ProviderAdapterV2TurnInput {
   readonly restartContinuationOfRunId?: RunId;
   readonly resume?: true;
   readonly attemptId: RunAttemptId;
+  readonly hostProviderExecution?: {
+    readonly attemptId: RunAttemptId;
+    readonly provider: "claude" | "codex";
+    readonly endpoint: string;
+    readonly apiKey: string;
+    readonly model: string;
+  };
   readonly rootNodeId: NodeId;
   readonly providerThread: OrchestrationV2ProviderThread;
   readonly message: ProviderAdapterV2TurnMessage;

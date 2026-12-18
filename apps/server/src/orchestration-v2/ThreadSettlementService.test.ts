@@ -567,6 +567,7 @@ const makeHarness = Effect.fn("makeThreadSettlementHarness")(function* (options:
       Effect.andThen(Ref.get(settings)),
     ),
     setHostedDefault: () => Effect.die("Unexpected hosted Default update"),
+    setHostedClaude: () => Effect.die("Unexpected hosted Claude update"),
     updateSettings,
     updateProviderInstance: () => Effect.die("Unexpected provider mutation"),
     updateProjectMcpServer: () => Effect.die("Unexpected MCP server update"),

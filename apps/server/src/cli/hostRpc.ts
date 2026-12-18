@@ -116,6 +116,7 @@ const HOST_RPC_METHODS = [
   "orchestration.searchThreads",
   "orchestration.pageMessageMaterials",
   "orchestration.dispatchCommand",
+  "orchestration.hostSendToThread",
 ] as const;
 
 const HOST_RPC_SCOPES: Readonly<Record<string, readonly AuthEnvironmentScope[]>> =
@@ -152,7 +153,10 @@ export const readHostRpc = Effect.gen(function* () {
     Stream.mkString,
     Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(HostRpcRequest))),
     Effect.filterOrFail(
-      (request) => bytes <= 1024 * 1024 || request.method === "voice.transcribe",
+      (request) =>
+        bytes <= 1024 * 1024 ||
+        request.method === "voice.transcribe" ||
+        (request.method === "orchestration.hostSendToThread" && bytes <= 8 * 1024 * 1024),
       () => new ThreadUsageError({ detail: "Non-audio host RPC input exceeds 1 MiB." }),
     ),
     Effect.filterOrFail(

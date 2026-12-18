@@ -1,7 +1,12 @@
 import { describe, expect } from "vite-plus/test";
 import { it } from "@effect/vitest";
 import * as Schema from "effect/Schema";
-import { HostedDefault, hostedDefaultEnvironment, hostedDefaultInstance } from "./HostedDefault.ts";
+import {
+  HostedDefault,
+  hostedClaudeInstance,
+  hostedDefaultEnvironment,
+  hostedDefaultInstance,
+} from "./HostedDefault.ts";
 import { tokenizeCliArgs } from "@t3tools/shared/cliArgs";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -20,7 +25,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
 } from "@t3tools/contracts";
-import { refreshHostedDefault } from "./ProviderInstanceRegistryHydration.ts";
+import { refreshHostedProviders } from "./ProviderInstanceRegistryHydration.ts";
 import { ProviderInstanceRegistryMutator } from "./ProviderInstanceRegistryMutator.ts";
 
 const input = {
@@ -29,7 +34,9 @@ const input = {
   homePath: "/host/state/default",
   baseUrl: "http://127.0.0.1:3456/api/codex-default/v1",
   models: [{ slug: "default-model", name: "Default model" }],
-  credential: { command: "/host/bin/os", args: ["default-token", "workspace a"] },
+  claudeHomePath: "/host/state/claude",
+  claudeBaseUrl: "http://127.0.0.1:3456/api/claude-default/v1",
+  claudeModels: [{ slug: "claude-model", name: "Claude model" }],
 };
 const decodeHostedDefault = Schema.decodeUnknownSync(HostedDefault);
 const decodeHostedDefaultEffect = Schema.decodeUnknownEffect(HostedDefault);
@@ -62,9 +69,14 @@ describe("HostedDefault", () => {
           for (const models of [input.models, [], [{ slug: "updated", name: "Updated" }]]) {
             yield* fs.writeFileString(
               manifest,
-              JSON.stringify({ ...input, homePath: root, models }),
+              JSON.stringify({
+                ...input,
+                homePath: root,
+                claudeHomePath: `${root}/claude`,
+                models,
+              }),
             );
-            yield* refreshHostedDefault().pipe(
+            yield* refreshHostedProviders().pipe(
               Effect.provideService(ProviderInstanceRegistryMutator, {
                 reconcile: (instances) =>
                   Effect.sync(() => {
@@ -72,6 +84,10 @@ describe("HostedDefault", () => {
                     expect(instances[HOSTED_DEFAULT_INSTANCE_ID]).toMatchObject({
                       enabled: models.length > 0,
                       config: { customModels: models },
+                    });
+                    expect(instances[ProviderInstanceId.make("hostClaude")]).toMatchObject({
+                      enabled: true,
+                      config: { customModels: input.claudeModels, homePath: `${root}/claude` },
                     });
                     reconciliations++;
                   }),
@@ -109,6 +125,9 @@ describe("HostedDefault", () => {
           true,
         );
         yield* settings.setHostedDefault(instance);
+        yield* settings.setHostedClaude(
+          hostedClaudeInstance(yield* decodeHostedDefaultEffect(input)),
+        );
         expect(
           Exit.isFailure(
             yield* Effect.exit(
@@ -147,12 +166,14 @@ describe("HostedDefault", () => {
         const root = yield* fs.makeTempDirectoryScoped();
         const homePath = `${root}/new/default`;
         const manifest = `${root}/default.json`;
-        yield* fs.writeFileString(manifest, JSON.stringify({ ...input, homePath }));
+        const claudeHomePath = `${root}/new/claude`;
+        yield* fs.writeFileString(manifest, JSON.stringify({ ...input, homePath, claudeHomePath }));
         yield* seedHostedDefault().pipe(
           Effect.provideService(HostProcess.Environment, { T3CODE_HOSTED_DEFAULT: manifest }),
           Effect.provide(Layer.merge(ServerSettingsService.layerTest({}), installationLayer(root))),
         );
         expect((yield* fs.stat(homePath)).type).toBe("Directory");
+        expect((yield* fs.stat(claudeHomePath)).type).toBe("Directory");
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
   );
@@ -171,7 +192,7 @@ describe("HostedDefault", () => {
     expect(instance.enabled).toBe(false);
     expect(instance.config.customModels).toEqual([]);
   });
-  it("uses the native Codex driver with a host catalog and renewable credentials", () => {
+  it("uses the native Codex driver with a host catalog", () => {
     const instance = hostedDefaultInstance(decodeHostedDefault(input));
     expect(instance.driver).toBe("codex");
     expect(instance.displayName).toBe("Default");
@@ -187,8 +208,6 @@ describe("HostedDefault", () => {
     const provider = args.find((value) => value.startsWith("model_providers.host_default="));
     expect(provider).toContain('wire_api="responses"');
     expect(provider).toContain("requires_openai_auth=false");
-    expect(provider).toContain('args=["default-token","workspace a"]');
-    expect(provider).toContain("refresh_interval_ms=0");
   });
 
   it.each([
@@ -197,7 +216,6 @@ describe("HostedDefault", () => {
     { ...input, baseUrl: "http://remote.example/v1" },
     { ...input, baseUrl: "https://secret@remote.example/v1" },
     { ...input, baseUrl: "https://remote.example/v1?token=secret" },
-    { ...input, credential: { command: "", args: [] } },
   ])("rejects an invalid host manifest", (value) => {
     expect(() => decodeHostedDefault(value)).toThrow();
   });

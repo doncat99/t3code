@@ -13,6 +13,7 @@ import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  RunAttemptId,
   type ProviderSessionId,
   ThreadId,
   ServerSettingsError,
@@ -1001,6 +1002,68 @@ function runBrowserAccessScenario(input: {
     return (yield* Ref.get(mcpConfigs))[0];
   });
 }
+
+it.effect("ProviderSessionManagerV2 isolates hosted attempts and scopes their release", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    yield* Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const threadId = ThreadId.make("host-attempt-thread");
+      const now = yield* DateTime.now;
+      yield* eventSink.write({
+        events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+      });
+      const providerSessionId = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId,
+      });
+      const input = { threadId, providerSessionId, modelSelection, runtimePolicy };
+      const hostProviderExecution = {
+        attemptId: RunAttemptId.make("host-attempt-a"),
+        provider: "codex" as const,
+        endpoint: "http://127.0.0.1:1234/v1",
+        apiKey: "test-attempt-token",
+        model: modelSelection.model,
+      };
+      const runtime = yield* manager.open({ ...input, hostProviderExecution });
+      assert.strictEqual(yield* manager.open({ ...input, hostProviderExecution }), runtime);
+      for (const material of [
+        undefined,
+        { ...hostProviderExecution, attemptId: RunAttemptId.make("host-attempt-b") },
+      ]) {
+        const result = yield* Effect.result(
+          manager.open({
+            ...input,
+            ...(material === undefined ? {} : { hostProviderExecution: material }),
+          }),
+        );
+        assert.equal(result._tag, "Failure");
+      }
+      yield* manager.release({
+        providerSessionId,
+        reason: "manual_shutdown",
+        onlyIfHostAttemptId: "host-attempt-b",
+      });
+      assert.isTrue(yield* manager.isLive(providerSessionId));
+      yield* manager.release({
+        providerSessionId,
+        reason: "manual_shutdown",
+        onlyIfHostAttemptId: hostProviderExecution.attemptId,
+      });
+      assert.isFalse(yield* manager.isLive(providerSessionId));
+      yield* manager.open(input);
+      yield* manager.release({
+        providerSessionId,
+        reason: "manual_shutdown",
+        onlyIfHostAttemptId: hostProviderExecution.attemptId,
+      });
+      assert.isTrue(yield* manager.isLive(providerSessionId));
+      assert.equal((yield* Ref.get(state)).openCount, 2);
+    }).pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 60_000 })));
+  }),
+);
 
 it.effect("ProviderSessionManagerV2 opens independent sessions concurrently", () =>
   Effect.gen(function* () {

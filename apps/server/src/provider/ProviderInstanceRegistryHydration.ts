@@ -1,5 +1,6 @@
 import {
   HOSTED_DEFAULT_INSTANCE_ID,
+  HOSTED_CLAUDE_INSTANCE_ID,
   defaultInstanceIdForDriver,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -72,7 +73,11 @@ export const deriveProviderInstanceConfigMap = (
       overrides?.providerInstances ?? {},
     )) {
       // Hosted Default is controlled by the host manifest, never by project settings.
-      if (rawInstanceId === HOSTED_DEFAULT_INSTANCE_ID) continue;
+      if (
+        rawInstanceId === HOSTED_DEFAULT_INSTANCE_ID ||
+        rawInstanceId === HOSTED_CLAUDE_INSTANCE_ID
+      )
+        continue;
       if (projectOverride.enabled !== true) continue;
       const instanceId = rawInstanceId as ProviderInstanceId;
       const existing = merged[instanceId];
@@ -90,7 +95,7 @@ export const deriveProviderInstanceConfigMap = (
   return merged as ProviderInstanceConfigMap;
 };
 
-export const refreshHostedDefault = Effect.fn("HostedDefault.refresh")(function* () {
+export const refreshHostedProviders = Effect.fn("HostedProviders.refresh")(function* () {
   const settings = yield* seedHostedDefault();
   if (settings === undefined) return;
   const mutator = yield* ProviderInstanceRegistryMutator.ProviderInstanceRegistryMutator;

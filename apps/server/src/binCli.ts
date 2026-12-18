@@ -30,7 +30,6 @@ import { hostRpcCommand } from "./cli/hostRpc.ts";
 import { hostMediaCommand } from "./cli/hostMedia.ts";
 import { hostCallCommand } from "./cli/hostCall.ts";
 import { hostProvidersCommand } from "./cli/hostProviders.ts";
-import { hostTokenCommand } from "./cli/hostToken.ts";
 import { workflowCommand } from "./cli/workflow.ts";
 import { runDefaultServerCommand, serveCommand, startCommand } from "./cli/server.ts";
 import { updateCommand } from "./cli/update.ts";
@@ -111,7 +110,6 @@ export const makeCli = ({ cloudEnabled = hasCloudPublicConfig } = {}) =>
       hostRpcCommand,
       hostMediaCommand,
       hostProvidersCommand,
-      hostTokenCommand,
       feedbackCommand,
       workflowCommand,
       upCommand,

@@ -357,7 +357,8 @@ it.each([false, true])("installs every native agent (setupOnly=%s)", async (setu
   // Codex waits its turn, and its row still shows its install.
   expect(pageText()).toContain("Installing · 96 of 160 MB");
   await click("Show command");
-  expect(pageText()).toContain("curl -fsSL https://claude.ai/install.sh | bash");
+  expect(pageText()).toContain("https://claude.ai/install.sh");
+  expect(pageText()).toContain("T3_CLAUDE_INSTALL_REGION_UNAVAILABLE");
   expect(pageText()).not.toMatch(NO_CHATGPT_CONNECTION);
 });
 

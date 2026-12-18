@@ -40,8 +40,8 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { rpcInitialItems } from "./rpcInitialItems.ts";
 import { subscribeChatGptHandoff } from "./provider/CodexChatGptHandoff.ts";
-import { HOSTED_DEFAULT_INSTANCE_ID } from "@t3tools/contracts";
-import { refreshHostedDefault } from "./provider/ProviderInstanceRegistryHydration.ts";
+import { HOSTED_CLAUDE_INSTANCE_ID, HOSTED_DEFAULT_INSTANCE_ID } from "@t3tools/contracts";
+import { refreshHostedProviders } from "./provider/ProviderInstanceRegistryHydration.ts";
 import {
   AcpRegistryOperationError,
   CommandId,
@@ -2775,6 +2775,38 @@ export const layerWsRpc = (
                 ),
             ),
           ),
+        [ORCHESTRATION_V2_WS_METHODS.hostSendToThread]: (input) => {
+          return ThreadMessageIntake.sendToThread({
+            projectId: input.projectId,
+            threadId: input.threadId,
+            commandId: input.commandId,
+            messageId: input.messageId,
+            text: input.text,
+            attachments: input.attachments,
+            ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
+            mode: input.mode,
+            createdBy: "user",
+            creationSource: "server",
+          }).pipe(
+            Effect.provide(intakeContext),
+            Effect.map((result) => ({
+              threadId: result.message.threadId,
+              messageId: result.message.id,
+              runId: result.run.id,
+              delivery: result.delivery,
+            })),
+            Effect.mapError((cause) => {
+              const detail = userFacingDispatchErrorMessage(cause);
+              return new OrchestrationV2DispatchCommandError({
+                commandId: input.commandId,
+                commandType: "message.dispatch",
+                message: detail ?? "Failed to send host message",
+                ...(detail === undefined ? {} : { detail }),
+                cause,
+              });
+            }),
+          );
+        },
         [ORCHESTRATION_V2_WS_METHODS.stopWorkflow]: (input) => threadManagement.stopWorkflow(input),
         [ORCHESTRATION_V2_WS_METHODS.forceStopThread]: (input) =>
           threadManagement.forceStopThread(input),
@@ -3027,8 +3059,8 @@ export const layerWsRpc = (
             ),
           );
         },
-        [ORCHESTRATION_V2_WS_METHODS.launchThread]: (input) =>
-          Effect.annotateCurrentSpan({
+        [ORCHESTRATION_V2_WS_METHODS.launchThread]: (input) => {
+          return Effect.annotateCurrentSpan({
             "orchestration_v2.command_id": input.commandId,
             "orchestration_v2.project_id": input.projectId,
           }).pipe(
@@ -3181,7 +3213,8 @@ export const layerWsRpc = (
                   }),
                 ),
             ),
-          ),
+          );
+        },
         [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: (input) =>
           Stream.unwrap(subscribeOrchestrationV2Shell(input)),
         [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: (input) =>
@@ -3395,20 +3428,27 @@ export const layerWsRpc = (
         [WS_METHODS.serverRefreshProviders]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
           Effect.fnUntraced(function* (input) {
-            if (input.hostedDefaultOnly === true) {
-              yield* refreshHostedDefault().pipe(
+            if (input.hostedProvidersOnly === true) {
+              yield* refreshHostedProviders().pipe(
                 Effect.mapError(
                   (cause) =>
                     new ProviderSetupError({
                       instanceId: HOSTED_DEFAULT_INSTANCE_ID,
-                      operation: "refresh-hosted-default",
-                      detail: "The host Default model catalog could not be refreshed.",
+                      operation: "refresh-hosted-providers",
+                      detail: "The host Codex and Claude model catalogs could not be refreshed.",
                       cause,
                     }),
                 ),
               );
+              const providers = yield* Effect.all(
+                [
+                  providerRegistry.refreshInstance(HOSTED_DEFAULT_INSTANCE_ID),
+                  providerRegistry.refreshInstance(HOSTED_CLAUDE_INSTANCE_ID),
+                ],
+                { concurrency: "unbounded" },
+              );
               return {
-                providers: yield* providerRegistry.refreshInstance(HOSTED_DEFAULT_INSTANCE_ID),
+                providers: providers.flat(),
               };
             }
             if (input.modelCatalogOnly === true) {
