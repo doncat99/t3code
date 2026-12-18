@@ -87,7 +87,11 @@ describe("HostedDefault", () => {
                     });
                     expect(instances[ProviderInstanceId.make("hostClaude")]).toMatchObject({
                       enabled: true,
-                      config: { customModels: input.claudeModels, homePath: `${root}/claude` },
+                      config: {
+                        customModels: input.claudeModels,
+                        homePath: `${root}/claude`,
+                        hostedExecution: true,
+                      },
                     });
                     reconciliations++;
                   }),

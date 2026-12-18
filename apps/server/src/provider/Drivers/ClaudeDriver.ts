@@ -171,7 +171,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     const canInstall = ["", "claude"].includes(config.binaryPath.trim());
     const stampIdentity = (provider: Parameters<typeof stampInstanceIdentity>[0]) => ({
       ...stampInstanceIdentity(provider),
-      setup: { canAuthenticate: true, canInstall },
+      setup: { canAuthenticate: effectiveConfig.hostedExecution !== true, canInstall },
     });
 
     const scopedLimitNames = yield* makeClaudeScopedLimitNames;

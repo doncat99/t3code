@@ -3340,6 +3340,41 @@ it.layer(
       ),
     );
 
+    it.effect("uses broker-managed authentication for hosted Claude instances", () =>
+      Effect.gen(function* () {
+        const status = yield* checkClaudeProviderStatus(
+          {
+            ...defaultClaudeSettings,
+            hostedExecution: true,
+            customModels: [{ slug: "hosted-sonnet", name: "Hosted Sonnet" }],
+          },
+          claudeCapabilities({
+            tokenSource: "none",
+            apiKeySource: "none",
+            apiProvider: "firstParty",
+          }),
+        );
+        assert.strictEqual(status.status, "ready");
+        assert.deepStrictEqual(status.auth, {
+          status: "authenticated",
+          type: "hosted",
+          label: "OntoScience",
+        });
+        assert.deepStrictEqual(
+          status.models.map((model) => model.slug),
+          ["hosted-sonnet"],
+        );
+      }).pipe(
+        Effect.provide(
+          layerMockSpawner((args) => {
+            const joined = args.join(" ");
+            if (joined === "--version") return { stdout: "1.0.0\n", stderr: "", code: 0 };
+            throw new Error(`Unexpected args: ${joined}`);
+          }),
+        ),
+      ),
+    );
+
     it.effect.each([
       { source: "inherited HTTPS endpoint", baseUrl: "https://proxy.example/api", overrides: [] },
       {

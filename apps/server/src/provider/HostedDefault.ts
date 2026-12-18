@@ -60,6 +60,7 @@ export const hostedClaudeInstance = (host: typeof HostedDefault.Type) => ({
     enabled: host.claudeModels.length > 0,
     binaryPath: "claude",
     homePath: host.claudeHomePath,
+    hostedExecution: true,
     customModels: host.claudeModels,
     launchArgs: "",
     autoCompactWindow: "",
