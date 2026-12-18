@@ -52,7 +52,13 @@ function tryResolveClaudeModelCatalog(
     if (Option.isNone(profile) || Option.isNone(adapter)) return null;
     const model = ModelCatalog.catalogServerModel(resolved, entry);
     models.push({
-      model: { ...model, capabilities: withUltracodeToggle(model.capabilities) },
+      model: {
+        ...model,
+        capabilities: withUltracodeToggle(model.capabilities),
+        ...(profile.value.claudeCode?.fixedContextWindowTokens
+          ? { details: { contextWindowTokens: profile.value.claudeCode.fixedContextWindowTokens } }
+          : {}),
+      },
       runtime: profile.value.claudeCode ?? {},
       compatibility: adapter.value.claudeCode ?? {},
     });
@@ -229,6 +235,7 @@ export function claudeReportedModels(
       slug: routedModel ?? slug,
       name: routedModel ?? (info.displayName.trim() || slug),
       isCustom: false,
+      ...(info.description?.trim() ? { details: { description: info.description.trim() } } : {}),
       capabilities: {
         optionDescriptors: efforts.length
           ? [
@@ -248,6 +255,23 @@ export function claudeReportedModels(
     });
   }
   return { models, hasNonCatalogModels };
+}
+
+export function withClaudeReportedDescriptions(
+  models: ReadonlyArray<ServerProviderModel>,
+  reported: ReadonlyArray<ClaudeModelInfo> | undefined,
+): ReadonlyArray<ServerProviderModel> {
+  return models.map((model) => {
+    if (model.isCustom) return model;
+    const info = reported?.find(
+      (candidate) =>
+        candidate.value.trim().toLowerCase() === model.slug.toLowerCase() &&
+        candidate.description?.trim(),
+    );
+    return info
+      ? { ...model, details: { ...model.details, description: info.description.trim() } }
+      : model;
+  });
 }
 
 export function resolveClaudeCatalogModel(

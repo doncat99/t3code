@@ -6,6 +6,7 @@ import {
   BUNDLED_CLAUDE_MODEL_CATALOG,
   type ClaudeModelCatalog,
   claudeReportedModels,
+  withClaudeReportedDescriptions,
   formatClaudeVersionUpgradeMessage,
   getClaudeCatalogModelCapabilities,
   normalizeClaudeCatalogEffort,
@@ -118,6 +119,15 @@ describe("Claude model catalog", () => {
       resolveClaudeCatalogContextWindowTokens(catalog, { ...selection, model: "fixed" }),
       64_000,
     );
+    assert.equal(
+      catalog.models.find((entry) => entry.model.slug === "fixed")?.model.details
+        ?.contextWindowTokens,
+      64_000,
+    );
+    assert.isUndefined(
+      catalog.models.find((entry) => entry.model.slug === "claude-synthetic-next")?.model.details
+        ?.contextWindowTokens,
+    );
     assert.isUndefined(
       resolveClaudeCatalogContextWindowTokens(catalog, { ...selection, model: "custom" }),
     );
@@ -226,6 +236,23 @@ describe("Claude model catalog", () => {
       models: [],
       hasNonCatalogModels: false,
     });
+  });
+
+  it("preserves reported descriptions for known and discovered models", () => {
+    const catalog = catalogFromManifest(manifest());
+    const reported = [
+      { value: "claude-synthetic-next", displayName: "Known", description: "Known model" },
+      { value: "new-model", displayName: "New", description: "New model" },
+    ];
+    const known = withClaudeReportedDescriptions(
+      catalog.models.map((entry) => entry.model),
+      reported,
+    );
+    assert.equal(known[0]?.details?.description, "Known model");
+    assert.equal(
+      claudeReportedModels(catalog, [], reported).models[0]?.details?.description,
+      "New model",
+    );
   });
 
   it("lists a modelPicker model that the family aliases resolve to", () => {

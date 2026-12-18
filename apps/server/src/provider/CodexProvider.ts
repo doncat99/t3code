@@ -345,7 +345,7 @@ export function mapCodexModelCapabilities(
   });
 }
 
-function parseCodexModelListResponse(
+export function parseCodexModelListResponse(
   response: CodexSchema.V2ModelListResponse,
 ): ReadonlyArray<ServerProviderModel> {
   return response.data.map((model) => ({
@@ -355,6 +355,23 @@ function parseCodexModelListResponse(
     ...(model.isDefault ? { isDefault: true } : {}),
     ...(model.inputModalities?.includes("audio") ? { supportsAudioInput: true } : {}),
     capabilities: mapCodexModelCapabilities(model),
+    details: {
+      ...(model.description?.trim() ? { description: model.description.trim() } : {}),
+      ...(model.inputModalities?.some((modality) => modality === "image" || modality === "audio")
+        ? {
+            abilities: model.inputModalities.flatMap((modality) =>
+              modality === "image" ? ["vision"] : modality === "audio" ? ["audio"] : [],
+            ),
+          }
+        : {}),
+      ...(model.supportedReasoningEfforts.length
+        ? {
+            reasoningLevels: model.supportedReasoningEfforts.map(
+              (effort) => effort.reasoningEffort,
+            ),
+          }
+        : {}),
+    },
   }));
 }
 

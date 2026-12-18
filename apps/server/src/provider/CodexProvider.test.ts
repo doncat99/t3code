@@ -21,6 +21,7 @@ import {
   codexRoutesSpendNativeQuota,
   makeCodexSkillsProbe,
   mapCodexModelCapabilities,
+  parseCodexModelListResponse,
 } from "./CodexProvider.ts";
 
 const defaultCodexSettings = Schema.decodeSync(CodexSettings)({});
@@ -281,6 +282,31 @@ it("maps current Codex model capability fields", () => {
       currentValue: "standard",
     },
   ]);
+});
+
+it("preserves Codex model details reported by the app server", () => {
+  const [model] = parseCodexModelListResponse({
+    data: [
+      {
+        additionalSpeedTiers: [],
+        defaultReasoningEffort: "high",
+        description: "Test model",
+        displayName: "GPT Test",
+        hidden: false,
+        id: "gpt-test",
+        isDefault: true,
+        model: "gpt-test",
+        inputModalities: ["text", "image"],
+        supportedReasoningEfforts: [{ description: "High", reasoningEffort: "high" }],
+      },
+    ],
+    nextCursor: null,
+  });
+  assert.deepStrictEqual(model?.details, {
+    description: "Test model",
+    abilities: ["vision"],
+    reasoningLevels: ["high"],
+  });
 });
 
 it("uses standard routing when the catalog has no default service tier", () => {

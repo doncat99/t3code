@@ -78,6 +78,7 @@ import {
   resolveClaudeModelsForVersion,
   resolveClaudeUpdateRequiredModels,
   withUltracodeToggle,
+  withClaudeReportedDescriptions,
 } from "./ClaudeModelCatalog.ts";
 
 const DEFAULT_CLAUDE_MODEL_CAPABILITIES: ModelCapabilities = createModelCapabilities({
@@ -888,7 +889,10 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
   const models = capClaudeCatalogEffort(
     modelCatalog,
     claudeProviderModels(
-      [...resolveClaudeModelsForVersion(modelCatalog, parsedVersion), ...reportedModels],
+      withClaudeReportedDescriptions(
+        [...resolveClaudeModelsForVersion(modelCatalog, parsedVersion), ...reportedModels],
+        capabilities?.models,
+      ),
       claudeSettings.customModels,
     ),
     capabilities?.effortCapSources ?? [],
