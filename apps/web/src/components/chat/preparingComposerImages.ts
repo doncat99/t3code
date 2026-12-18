@@ -246,6 +246,7 @@ export function watchComposerSendEdits(
  */
 export function holdComposerSend(
   draftTarget: ComposerThreadTarget,
+  shouldCancelOnDraftChange: () => boolean = () => true,
 ): Promise<HeldComposerSendResult> | null {
   const targetKey = composerTargetKey(draftTarget);
   if (countPreparingComposerImages(targetKey) === 0) return null;
@@ -276,7 +277,9 @@ export function holdComposerSend(
         !preparedImagesJoiningDraft &&
         (composerDraftContentChanged(draft, next) || composerSendSettingsChanged(draft, next))
       ) {
-        settle({ status: "cancelled" });
+        queueMicrotask(() => {
+          if (shouldCancelOnDraftChange()) settle({ status: "cancelled" });
+        });
       }
       draft = next;
     });

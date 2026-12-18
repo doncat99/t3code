@@ -110,7 +110,11 @@ describe("Muse history discovery", () => {
           AWAIT_REFRESH,
         );
         expect(directories).toEqual([
-          { dir: path.join("/native/configured-home", "sessions"), fileName: "session.jsonl" },
+          {
+            dir: path.join("/native/configured-home", "sessions"),
+            fileName: "session.jsonl",
+            sourceSlot: "muse-sessions",
+          },
         ]);
         expect(create).toHaveBeenCalledWith({
           binaryPath: path.join("/test-home", "bin/custom-muse"),
@@ -195,7 +199,11 @@ describe("Muse history discovery", () => {
         );
         expect(second).toEqual(first);
         expect(first).toEqual([
-          { dir: path.join("/native/home", "sessions"), fileName: "session.jsonl" },
+          {
+            dir: path.join("/native/home", "sessions"),
+            fileName: "session.jsonl",
+            sourceSlot: "muse-sessions",
+          },
         ]);
         expect(create).toHaveBeenCalledOnce();
         expect(close).toHaveBeenCalledOnce();
@@ -234,14 +242,26 @@ describe("Muse history discovery", () => {
       const first = yield* museUsageReader
         .directories(instance, AWAIT_REFRESH)
         .pipe(Effect.provide(Layer.fresh(MuseUsageHome.layer).pipe(Layer.provide(hostLayer))));
-      expect(first).toEqual([{ dir: path.join(museHome, "sessions"), fileName: "session.jsonl" }]);
+      expect(first).toEqual([
+        {
+          dir: path.join(museHome, "sessions"),
+          fileName: "session.jsonl",
+          sourceSlot: "muse-sessions",
+        },
+      ]);
       expect(create).toHaveBeenCalledTimes(1);
 
       // Fresh MuseUsageHome instance loads from stateDir without spawning the Muse CLI.
       const second = yield* museUsageReader
         .directories(instance, { awaitRefresh: false })
         .pipe(Effect.provide(Layer.fresh(MuseUsageHome.layer).pipe(Layer.provide(hostLayer))));
-      expect(second).toEqual([{ dir: path.join(museHome, "sessions"), fileName: "session.jsonl" }]);
+      expect(second).toEqual([
+        {
+          dir: path.join(museHome, "sessions"),
+          fileName: "session.jsonl",
+          sourceSlot: "muse-sessions",
+        },
+      ]);
       expect(create).toHaveBeenCalledTimes(1);
     }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), onPath),
   );

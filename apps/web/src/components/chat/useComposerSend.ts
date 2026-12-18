@@ -589,13 +589,15 @@ export function useComposerSend(input: ComposerSendInput) {
       );
       return;
     }
-    const heldForImages = directAnnotation ? null : holdComposerSend(composerDraftTarget);
+    const heldForImages = directAnnotation
+      ? null
+      : holdComposerSend(composerDraftTarget, isCurrentRouteThread);
     if (heldForImages) {
-      if ((await heldForImages).status === "cancelled") return;
+      const heldResult = await heldForImages;
+      if (heldResult.status === "cancelled") return;
       const draftAfterHold = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
       if (!draftAfterHold) return;
       // A dictation sent after leaving the thread carries its transcript outside the draft.
-      promptAtSend = detachedOverride ? detachedOverride.prompt : draftAfterHold.prompt;
       if (sendCtx) {
         sendCtx = {
           ...sendCtx,
@@ -1214,7 +1216,6 @@ export function useComposerSend(input: ComposerSendInput) {
       );
       return;
     }
-    if (!isCurrentRouteThread()) return;
     const outgoingMessageText = formatOutgoingPrompt({
       provider: ctxSelectedProvider,
       model: ctxSelectedModel,

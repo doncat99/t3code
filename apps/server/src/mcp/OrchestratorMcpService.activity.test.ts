@@ -719,7 +719,7 @@ it("readThread includes completed user input answers in activity text", async ()
       itemId: pendingItemId,
       maxCharsPerItem: 5_000,
     });
-    expect(pending.items[0]?.text).toBe(JSON.stringify(questions, null, 2));
+    expect(pending.items[0]?.text).toBe(JSON.stringify(questions));
     expect(pending.items[0]?.requestId).toBe(requestId);
     expect(pending.items[0]?.runtimeRequestStatus).toBe("pending");
     expect(pending.items[0]?.responseCapability).toEqual({ type: "message" });
