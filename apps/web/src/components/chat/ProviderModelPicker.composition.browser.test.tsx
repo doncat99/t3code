@@ -60,7 +60,13 @@ function Picker({ keybindings = [] }: { keybindings?: ResolvedKeybindingsConfig 
   );
 }
 
-function HostedPicker({ showDetails = false }: { showDetails?: boolean }) {
+function HostedPicker({
+  showDetails = false,
+  withPricing = true,
+}: {
+  showDetails?: boolean;
+  withPricing?: boolean;
+}) {
   const hostDefaultId = ProviderInstanceId.make("hostDefault");
   const entries = deriveProviderInstanceEntries([
     {
@@ -113,61 +119,80 @@ function HostedPicker({ showDetails = false }: { showDetails?: boolean }) {
                   abilities: ["vision", "toolUse"],
                   reasoningLevels: ["none", "max"],
                   verbosityLevels: ["low", "high"],
-                  pricing: {
-                    currency: "USD",
-                    units: [
-                      {
-                        name: "textInput",
-                        originalRate: 3,
-                        rate: 2.5,
-                        strategy: "fixed",
-                        unit: "millionTokens",
-                      },
-                      {
-                        name: "textOutput",
-                        strategy: "tiered",
-                        tiers: [
-                          { rate: 10, upTo: 271_999 },
-                          { rate: 15, upTo: "infinity" },
-                        ],
-                        unit: "millionTokens",
-                      },
-                      {
-                        name: "imageInput",
-                        strategy: "lookup",
-                        lookup: {
-                          pricingParams: ["resolution"],
-                          prices: { high: 0.04, low: 0.02 },
+                  ...(withPricing
+                    ? {
+                        pricing: {
+                          currency: "USD",
+                          units: [
+                            {
+                              name: "textInput",
+                              originalRate: 3,
+                              rate: 2.5,
+                              strategy: "fixed",
+                              unit: "millionTokens",
+                            },
+                            {
+                              name: "textOutput",
+                              strategy: "tiered",
+                              tiers: [
+                                { rate: 10, upTo: 271_999 },
+                                { rate: 15, upTo: "infinity" },
+                              ],
+                              unit: "millionTokens",
+                            },
+                            {
+                              name: "imageInput",
+                              strategy: "lookup",
+                              lookup: {
+                                pricingParams: ["resolution"],
+                                prices: { high: 0.04, low: 0.02 },
+                              },
+                              unit: "image",
+                            },
+                            {
+                              name: "audioInput",
+                              rate: 1,
+                              strategy: "fixed",
+                              unit: "millionTokens",
+                            },
+                            {
+                              name: "audioInput_cacheRead",
+                              rate: 2,
+                              strategy: "fixed",
+                              unit: "millionTokens",
+                            },
+                            {
+                              name: "audioOutput",
+                              rate: 3,
+                              strategy: "fixed",
+                              unit: "millionTokens",
+                            },
+                            { name: "imageGeneration", rate: 4, strategy: "fixed", unit: "image" },
+                            {
+                              name: "imageInput_cacheRead",
+                              rate: 5,
+                              strategy: "fixed",
+                              unit: "image",
+                            },
+                            { name: "imageOutput", rate: 6, strategy: "fixed", unit: "image" },
+                            {
+                              name: "textInput_cacheRead",
+                              rate: 7,
+                              strategy: "fixed",
+                              unit: "millionTokens",
+                            },
+                            {
+                              name: "textInput_cacheWrite",
+                              rate: 8,
+                              strategy: "fixed",
+                              unit: "millionTokens",
+                            },
+                            { name: "videoGeneration", rate: 9, strategy: "fixed", unit: "video" },
+                            { name: "videoInput", rate: 10, strategy: "fixed", unit: "video" },
+                          ],
                         },
-                        unit: "image",
-                      },
-                      { name: "audioInput", rate: 1, strategy: "fixed", unit: "millionTokens" },
-                      {
-                        name: "audioInput_cacheRead",
-                        rate: 2,
-                        strategy: "fixed",
-                        unit: "millionTokens",
-                      },
-                      { name: "audioOutput", rate: 3, strategy: "fixed", unit: "millionTokens" },
-                      { name: "imageGeneration", rate: 4, strategy: "fixed", unit: "image" },
-                      { name: "imageInput_cacheRead", rate: 5, strategy: "fixed", unit: "image" },
-                      { name: "imageOutput", rate: 6, strategy: "fixed", unit: "image" },
-                      {
-                        name: "textInput_cacheRead",
-                        rate: 7,
-                        strategy: "fixed",
-                        unit: "millionTokens",
-                      },
-                      {
-                        name: "textInput_cacheWrite",
-                        rate: 8,
-                        strategy: "fixed",
-                        unit: "millionTokens",
-                      },
-                      { name: "videoGeneration", rate: 9, strategy: "fixed", unit: "video" },
-                      { name: "videoInput", rate: 10, strategy: "fixed", unit: "video" },
-                    ],
-                  },
+                      }
+                    : {}),
                 },
               },
             ],
@@ -200,6 +225,12 @@ it("shows compact pricing details beside native configuration at desktop and mob
   await expect.element(page.getByText("$10.00 ~ $15.00/M tokens", { exact: true })).toBeVisible();
   await expect.element(page.getByText("$0.0200 ~ $0.0400/img", { exact: true })).toBeVisible();
   const pricing = _screen.container.ownerDocument.querySelector("[data-model-pricing]")!;
+  const description = _screen.container.ownerDocument.querySelector("[data-model-description]")!;
+  const controls = page.getByText("Native model controls").element();
+  expect(pricing.compareDocumentPosition(controls) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(
+    controls.compareDocumentPosition(description) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
   expect(pricing.querySelectorAll("details")).toHaveLength(0);
   expect(pricing.textContent).not.toContain("271,999");
   await expect.element(page.getByText(/\d+ rates/)).not.toBeVisible();
@@ -209,10 +240,27 @@ it("shows compact pricing details beside native configuration at desktop and mob
     "[data-model-picker-effort]",
   );
   await expect.poll(() => detailsColumn!.getBoundingClientRect().width).toBe(410);
+  expect(detailsColumn!.getBoundingClientRect().height).toBeCloseTo(346, 0);
   await page.viewport(390, 844);
   await expect.poll(() => detailsColumn!.getBoundingClientRect().width).toBeLessThanOrEqual(390);
   expect(detailsColumn!.scrollWidth).toBeLessThanOrEqual(detailsColumn!.clientWidth);
   await expect.element(page.getByText("vision", { exact: true })).toBeInTheDocument();
+});
+
+it("shows unavailable pricing without changing the desktop picker height", async () => {
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  await page.viewport(1280, 900);
+  await using _restoreViewport = {
+    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+  };
+  await using screen = await render(<HostedPicker showDetails withPricing={false} />);
+  await page.getByRole("button", { name: "Choose hosted model" }).click();
+  const pricing = screen.container.ownerDocument.querySelector<HTMLElement>("[data-model-pricing]");
+  expect(pricing?.textContent).toContain("Unavailable");
+  const column = screen.container.ownerDocument.querySelector<HTMLElement>(
+    "[data-model-picker-effort]",
+  );
+  await expect.poll(() => column!.getBoundingClientRect().height).toBeCloseTo(346, 0);
 });
 
 it("keeps the details column scrollable while the picker footer stays visible", async () => {

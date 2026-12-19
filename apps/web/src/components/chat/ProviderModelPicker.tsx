@@ -738,7 +738,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
             <div className="flex min-h-0 max-h-(--available-height) flex-col overflow-hidden">
               {/* One fixed height, so a model with more options never resizes the popup. Short
                   windows shrink it and keep the footer. */}
-              <div className="flex h-86.5 min-h-0 flex-1 overflow-hidden max-sm:h-auto max-sm:flex-none max-sm:flex-col max-sm:overflow-y-auto">
+              <div className="flex h-86.5 min-h-0 flex-[0_1_346px] overflow-hidden max-sm:h-auto max-sm:flex-none max-sm:flex-col max-sm:overflow-y-auto">
                 {picker}
                 <div
                   data-model-picker-effort
@@ -754,9 +754,6 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                 >
                   {selectedModel?.details ? (
                     <div className="px-5 pt-3 text-sm" data-model-details>
-                      {selectedModel.details.description ? (
-                        <p className="text-muted-foreground">{selectedModel.details.description}</p>
-                      ) : null}
                       {selectedModel.details.contextWindowTokens ? (
                         <div className="flex min-h-11 items-center justify-between gap-3">
                           <span className="flex items-center gap-2 text-muted-foreground">
@@ -813,8 +810,26 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                   ) : null}
                   {selectedModel?.details?.pricing ? (
                     <ModelPricingDetails pricing={selectedModel.details.pricing} />
+                  ) : selectedModel ? (
+                    <div
+                      className="flex min-h-11 items-center justify-between gap-3 px-5 text-sm text-muted-foreground"
+                      data-model-pricing
+                    >
+                      <span className="flex items-center gap-2">
+                        <span aria-hidden="true" className="h-3.5 w-0.5 rounded-full bg-warning" />
+                        <T>Pricing</T>
+                      </span>
+                      <span>
+                        <T>Unavailable</T>
+                      </span>
+                    </div>
                   ) : null}
                   <div className="px-5 pb-3">{props.effortColumn}</div>
+                  {selectedModel?.details?.description ? (
+                    <p className="px-5 pb-3 text-sm text-muted-foreground" data-model-description>
+                      {selectedModel.details.description}
+                    </p>
+                  ) : null}
                 </div>
               </div>
               <div className="shrink-0" data-model-picker-footer>
