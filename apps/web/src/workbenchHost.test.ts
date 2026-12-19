@@ -1,18 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { readPrimaryEnvironmentTarget } from "./environments/primary/target";
+import { readDesktopPrimaryBearerToken } from "./environments/primary/desktopAuth";
+import { configureWorkbenchHost } from "./workbenchHost";
+
 beforeEach(() => vi.resetModules());
 
 describe("embedded native workbench host", () => {
   it("uses the explicit environment and live host credential without changing browser location", async () => {
-    const { configureWorkbenchHost } = await import("./workbenchHost");
     const readBearerToken = vi.fn().mockResolvedValue("scoped-credential");
     configureWorkbenchHost({
       httpBaseUrl: "http://127.0.0.1:13775",
       wsBaseUrl: "ws://127.0.0.1:13775",
       readBearerToken,
     });
-    const { readPrimaryEnvironmentTarget } = await import("./environments/primary/target");
-    const { readDesktopPrimaryBearerToken } = await import("./environments/primary/desktopAuth");
     expect(readPrimaryEnvironmentTarget()?.target).toEqual({
       httpBaseUrl: "http://127.0.0.1:13775/",
       wsBaseUrl: "ws://127.0.0.1:13775/",

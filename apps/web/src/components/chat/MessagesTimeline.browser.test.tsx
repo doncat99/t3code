@@ -53,6 +53,7 @@ import { collectThreadFindRanges } from "./threadFindHighlights";
 import { __setClientSettingsForTests } from "../../hooks/useSettings";
 import { rememberTimelinePosition } from "./timelineScrollAnchoring";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
+import { getSyntaxHighlighterPromise } from "../../lib/syntaxHighlighting";
 
 const environmentQuery = vi.hoisted(() => ({
   error: "Pull request not found" as string | null,
@@ -580,6 +581,7 @@ describe("MessagesTimeline work rows", () => {
 
   it("wraps fetched file reads and highlights more lines as they scroll into view", async () => {
     setup();
+    await getSyntaxHighlighterPromise("typescript");
     const path = "/repo/src/a/long/path/to/worker.ts";
     const firstLine = `    const workerName = "${"background worker ".repeat(6)}";`;
     const lines = [
