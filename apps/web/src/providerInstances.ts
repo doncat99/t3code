@@ -89,14 +89,100 @@ export function isProviderInstancePickerVisible(
   // provider and must not appear in T3's ordinary model picker.
   return (
     entry.enabled &&
-    (includeHostDefault || entry.instanceId !== ProviderInstanceId.make("hostDefault"))
+    (includeHostDefault ||
+      (entry.instanceId !== ProviderInstanceId.make("hostDefault") &&
+        entry.instanceId !== ProviderInstanceId.make("hostClaude")))
   );
+}
+
+type LogicalProviderGroup = "ontoscience" | "codex" | "claude";
+
+function logicalProviderGroup(entry: ProviderInstanceEntry): LogicalProviderGroup | undefined {
+  if (
+    entry.instanceId === ProviderInstanceId.make("hostDefault") ||
+    entry.instanceId === ProviderInstanceId.make("hostClaude")
+  )
+    return "ontoscience";
+  if (entry.driverKind === "codex" || entry.instanceId.toString().startsWith("codex"))
+    return "codex";
+  if (entry.driverKind === "claudeAgent" || entry.instanceId.toString().startsWith("claude"))
+    return "claude";
+  return undefined;
+}
+
+function logicalProviderCanonicalId(group: LogicalProviderGroup): ProviderInstanceId {
+  if (group === "ontoscience") return ProviderInstanceId.make("hostDefault");
+  if (group === "codex") return ProviderInstanceId.make("codex");
+  return ProviderInstanceId.make("claudeAgent");
+}
+
+function logicalProviderDisplayName(group: LogicalProviderGroup): string {
+  if (group === "ontoscience") return "OntoScience";
+  if (group === "codex") return "Codex";
+  return "Claude";
+}
+
+function mergeLogicalProviderEntries(
+  entries: ReadonlyArray<ProviderInstanceEntry>,
+): ReadonlyArray<ProviderInstanceEntry> {
+  const groups = new Map<LogicalProviderGroup, ProviderInstanceEntry[]>();
+  for (const entry of entries) {
+    const group = logicalProviderGroup(entry);
+    if (!group) continue;
+    const current = groups.get(group) ?? [];
+    current.push(entry);
+    groups.set(group, current);
+  }
+
+  const replacements = new Map<ProviderInstanceId, ProviderInstanceEntry>();
+  for (const [group, members] of groups) {
+    const ready = members.filter(isProviderInstancePickerReady);
+    const source = ready[0] ?? members[0]!;
+    const models = new Map<string, ServerProviderModel>();
+    for (const member of ready.length > 0 ? ready : members) {
+      for (const model of member.models) if (!models.has(model.slug)) models.set(model.slug, model);
+    }
+    const canonicalId = logicalProviderCanonicalId(group);
+    const available = members.some((member) => member.isAvailable);
+    const mergedSnapshot: ServerProvider = {
+      ...source.snapshot,
+      instanceId: canonicalId,
+      displayName: logicalProviderDisplayName(group),
+      models: [...models.values()],
+      enabled: members.some((member) => member.enabled),
+    };
+    replacements.set(canonicalId, {
+      ...source,
+      instanceId: canonicalId,
+      displayName: logicalProviderDisplayName(group),
+      snapshot: mergedSnapshot,
+      models: [...models.values()],
+      enabled: members.some((member) => member.enabled),
+      installed: members.some((member) => member.installed),
+      isAvailable: available,
+      isDefault: canonicalId === defaultInstanceIdForDriver(source.driverKind),
+    });
+  }
+
+  const result: ProviderInstanceEntry[] = [];
+  const inserted = new Set<LogicalProviderGroup>();
+  for (const entry of entries) {
+    const group = logicalProviderGroup(entry);
+    if (!group) {
+      result.push(entry);
+      continue;
+    }
+    if (inserted.has(group)) continue;
+    inserted.add(group);
+    result.push(replacements.get(logicalProviderCanonicalId(group))!);
+  }
+  return result;
 }
 
 export function deriveProviderInstanceEntries(
   providers: ReadonlyArray<ServerProvider>,
 ): ReadonlyArray<ProviderInstanceEntry> {
-  return providers.map((snapshot) => {
+  const entries = providers.map((snapshot) => {
     const instanceId = snapshot.instanceId;
     const driverKind = snapshot.driver;
     const defaultId = defaultInstanceIdForDriver(driverKind);
@@ -119,6 +205,7 @@ export function deriveProviderInstanceEntries(
       models: snapshot.models,
     } satisfies ProviderInstanceEntry;
   });
+  return mergeLogicalProviderEntries(entries);
 }
 
 /** Instance ids repeat across environments; lookups must stay scoped. */

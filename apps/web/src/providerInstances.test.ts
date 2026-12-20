@@ -49,6 +49,91 @@ it("keeps host-injected Default out of the ordinary provider picker", () => {
   expect(hostedDefault).toBeDefined();
   expect(isProviderInstancePickerVisible(hostedDefault!)).toBe(false);
   expect(isProviderInstancePickerVisible(hostedDefault!, true)).toBe(true);
+  const [hostedClaude] = deriveProviderInstanceEntries([
+    provider({ provider: ProviderDriverKind.make("claudeAgent"), instanceId: "hostClaude" }),
+  ]);
+  expect(isProviderInstancePickerVisible(hostedClaude!)).toBe(false);
+  expect(isProviderInstancePickerVisible(hostedClaude!, true)).toBe(true);
+});
+
+it("omits models from an unavailable hosted execution source", () => {
+  const entries = deriveProviderInstanceEntries([
+    provider({
+      provider: ProviderDriverKind.make("codex"),
+      instanceId: "hostDefault",
+      models: [model("available-model")],
+    }),
+    provider({
+      provider: ProviderDriverKind.make("claudeAgent"),
+      instanceId: "hostClaude",
+      enabled: false,
+      models: [model("unavailable-model")],
+    }),
+  ]);
+  expect(entries).toHaveLength(1);
+  expect(entries[0]?.models.map((entry) => entry.slug)).toEqual(["available-model"]);
+});
+
+it("presents hosted Codex and Claude models as one OntoScience provider", () => {
+  const entries = deriveProviderInstanceEntries([
+    provider({
+      provider: ProviderDriverKind.make("codex"),
+      instanceId: "hostDefault",
+      displayName: "Default",
+      models: [model("responses-model")],
+    }),
+    provider({
+      provider: ProviderDriverKind.make("claudeAgent"),
+      instanceId: "hostClaude",
+      displayName: "OntoScience",
+      models: [model("tool-use-model")],
+    }),
+    provider({ provider: ProviderDriverKind.make("codex"), instanceId: "codex" }),
+    provider({ provider: ProviderDriverKind.make("claudeAgent"), instanceId: "claudeAgent" }),
+  ]);
+
+  expect(entries.map((entry) => entry.instanceId)).toEqual([
+    ProviderInstanceId.make("hostDefault"),
+    ProviderInstanceId.make("codex"),
+    ProviderInstanceId.make("claudeAgent"),
+  ]);
+  expect(entries[0]).toMatchObject({ displayName: "OntoScience" });
+  expect(entries[0]?.models.map((entry) => entry.slug)).toEqual([
+    "responses-model",
+    "tool-use-model",
+  ]);
+});
+
+it("presents all Codex and Claude instances as one logical provider each", () => {
+  const entries = deriveProviderInstanceEntries([
+    provider({
+      provider: ProviderDriverKind.make("codex"),
+      instanceId: "codex",
+      models: [model("codex-work")],
+    }),
+    provider({
+      provider: ProviderDriverKind.make("codex"),
+      instanceId: "codexPersonal",
+      models: [model("codex-personal")],
+    }),
+    provider({
+      provider: ProviderDriverKind.make("claudeAgent"),
+      instanceId: "claudeAgent",
+      models: [model("claude-work")],
+    }),
+    provider({
+      provider: ProviderDriverKind.make("claudeAgent"),
+      instanceId: "claudePersonal",
+      models: [model("claude-personal")],
+    }),
+  ]);
+
+  expect(entries.map((entry) => entry.instanceId)).toEqual([
+    ProviderInstanceId.make("codex"),
+    ProviderInstanceId.make("claudeAgent"),
+  ]);
+  expect(entries[0]?.models.map((entry) => entry.slug)).toEqual(["codex-work", "codex-personal"]);
+  expect(entries[1]?.models.map((entry) => entry.slug)).toEqual(["claude-work", "claude-personal"]);
 });
 
 const model = (slug: string, isCustom = false, isDefault = false) => ({
@@ -218,23 +303,23 @@ describe("resolveSelectableProviderInstance", () => {
 });
 
 describe("getDefaultProviderInstanceModel", () => {
-  it("uses the instance's own models, not the default instance of the kind", () => {
+  it("uses the merged logical provider models", () => {
     const providers = [
       provider({
         provider: ProviderDriverKind.make("claudeAgent"),
-        instanceId: "claude_openrouter",
+        instanceId: "claudeAgent",
         models: [model("openai/gpt-5.5", true), model("claude-opus-4-8")],
       }),
       provider({
         provider: ProviderDriverKind.make("claudeAgent"),
-        instanceId: "claudeAgent",
+        instanceId: "claudePersonal",
         models: [model("claude-sonnet-5")],
       }),
     ];
 
-    expect(
-      getDefaultProviderInstanceModel(providers, ProviderInstanceId.make("claude_openrouter")),
-    ).toBe("claude-opus-4-8");
+    expect(getDefaultProviderInstanceModel(providers, ProviderInstanceId.make("claudeAgent"))).toBe(
+      "claude-opus-4-8",
+    );
   });
 
   it("honors the instance's declared default before model-list order", () => {
