@@ -20,6 +20,8 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   defaultInstanceIdForDriver,
+  HOSTED_DEFAULT_INSTANCE_ID,
+  HOSTED_CLAUDE_INSTANCE_ID,
   type EnvironmentId,
   type AcpRegistryUrlAuthAction,
   PROVIDER_DISPLAY_NAMES,
@@ -758,7 +760,7 @@ export function EnvironmentProviderSettings({
     Array<[ProviderInstanceId, ProviderInstanceConfig]>
   >();
   for (const [rawId, instance] of Object.entries(settings.providerInstances ?? {})) {
-    if (rawId === "hostDefault") continue;
+    if (rawId === HOSTED_DEFAULT_INSTANCE_ID || rawId === HOSTED_CLAUDE_INSTANCE_ID) continue;
     const driver = instance.driver;
     const list = instancesByDriver.get(driver) ?? [];
     list.push([rawId as ProviderInstanceId, instance]);

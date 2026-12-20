@@ -249,6 +249,36 @@ async function setup() {
 }
 
 describe("EnvironmentProviderSettings routing", () => {
+  it("keeps host-managed execution instances out of provider installation settings", async () => {
+    await setup();
+    const hosted = [
+      {
+        instanceId: ProviderInstanceId.make("hostDefault"),
+        driver: ProviderDriverKind.make("codex"),
+        displayName: "Hosted Codex",
+      },
+      {
+        instanceId: ProviderInstanceId.make("hostClaude"),
+        driver: ProviderDriverKind.make("claudeAgent"),
+        displayName: "Hosted Claude",
+      },
+    ];
+    state.settings = {
+      ...DEFAULT_UNIFIED_SETTINGS,
+      providerInstances: Object.fromEntries(
+        hosted.map(({ instanceId, driver, displayName }) => [
+          instanceId,
+          { driver, displayName, enabled: true },
+        ]),
+      ),
+    };
+    await setProviders([provider(), ...hosted.map((instance) => ({ ...provider(), ...instance }))]);
+    await using _screen = await render(panel());
+    await expect.element(page.getByText("Hosted Codex", { exact: true })).not.toBeInTheDocument();
+    await expect.element(page.getByText("Hosted Claude", { exact: true })).not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: /Claude/ }).first()).toBeVisible();
+  });
+
   it("does not substitute another account when the requested instance was removed", async () => {
     await setup();
     await setProviders([provider()]);
