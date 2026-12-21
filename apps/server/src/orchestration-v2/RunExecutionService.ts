@@ -705,7 +705,7 @@ export interface RunExecutionServiceV2StartRootRunInput {
   readonly attemptId: RunAttemptId;
   readonly hostProviderExecution?: {
     readonly attemptId: RunAttemptId;
-    readonly provider: "claude" | "codex";
+    readonly provider: "claude" | "codex" | "ontoscience";
     readonly endpoint: string;
     readonly apiKey: string;
     readonly model: string;

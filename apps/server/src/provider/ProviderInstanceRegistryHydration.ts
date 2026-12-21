@@ -1,6 +1,7 @@
 import {
   HOSTED_DEFAULT_INSTANCE_ID,
   HOSTED_CLAUDE_INSTANCE_ID,
+  HOSTED_ONTOSCIENCE_INSTANCE_ID,
   defaultInstanceIdForDriver,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -72,10 +73,11 @@ export const deriveProviderInstanceConfigMap = (
     for (const [rawInstanceId, projectOverride] of Object.entries(
       overrides?.providerInstances ?? {},
     )) {
-      // Hosted Default is controlled by the host manifest, never by project settings.
+      // Host-managed provider instances are controlled by the manifest, never by project settings.
       if (
         rawInstanceId === HOSTED_DEFAULT_INSTANCE_ID ||
-        rawInstanceId === HOSTED_CLAUDE_INSTANCE_ID
+        rawInstanceId === HOSTED_CLAUDE_INSTANCE_ID ||
+        rawInstanceId === HOSTED_ONTOSCIENCE_INSTANCE_ID
       )
         continue;
       if (projectOverride.enabled !== true) continue;

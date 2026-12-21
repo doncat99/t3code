@@ -605,9 +605,10 @@ export interface ProviderAdapterV2TurnInput {
   readonly restartContinuationOfRunId?: RunId;
   readonly resume?: true;
   readonly attemptId: RunAttemptId;
+  readonly conversationHistory?: ReadonlyArray<OrchestrationV2ConversationMessage>;
   readonly hostProviderExecution?: {
     readonly attemptId: RunAttemptId;
-    readonly provider: "claude" | "codex";
+    readonly provider: "claude" | "codex" | "ontoscience";
     readonly endpoint: string;
     readonly apiKey: string;
     readonly model: string;

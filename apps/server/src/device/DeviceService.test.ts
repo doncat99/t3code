@@ -406,6 +406,7 @@ const fixture = Effect.fn("fixture")(function* (
         getSettings: Ref.get(settings),
         setHostedDefault: () => Effect.die("Unexpected hosted Default update"),
         setHostedClaude: () => Effect.die("Unexpected hosted Claude update"),
+        setHostedOntoScience: () => Effect.die("Unexpected hosted OntoScience update"),
         updateSettings: (patch) =>
           Ref.updateAndGet(settings, (current) => ({
             ...current,

@@ -68,6 +68,13 @@ export const hostedClaudeInstance = (host: typeof HostedDefault.Type) => ({
   },
 });
 
+const hostedOntoScienceInstance = (host: typeof HostedDefault.Type) => ({
+  driver: ProviderDriverKind.make("ontoscience"),
+  displayName: "OntoScience",
+  enabled: host.ontoScienceModels.length > 0,
+  config: { customModels: host.ontoScienceModels },
+});
+
 export const seedHostedDefault = Effect.fn("HostedDefault.seed")(function* () {
   const environment = yield* HostProcess.Environment;
   const manifestPath = environment.T3CODE_HOSTED_DEFAULT;
@@ -85,5 +92,6 @@ export const seedHostedDefault = Effect.fn("HostedDefault.seed")(function* () {
       ? ""
       : (yield* (yield* CodexInstallation.CodexInstallation).ensureManaged).executablePath);
   yield* settings.setHostedDefault(hostedDefaultInstance({ ...host, binaryPath }));
-  return yield* settings.setHostedClaude(hostedClaudeInstance(host));
+  yield* settings.setHostedClaude(hostedClaudeInstance(host));
+  return yield* settings.setHostedOntoScience(hostedOntoScienceInstance(host));
 });

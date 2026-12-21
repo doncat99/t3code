@@ -2,6 +2,7 @@ import {
   DEFAULT_SERVER_SETTINGS,
   HOSTED_DEFAULT_INSTANCE_ID,
   HOSTED_CLAUDE_INSTANCE_ID,
+  HOSTED_ONTOSCIENCE_INSTANCE_ID,
   type McpServerName,
   type McpServerProjectOverride,
   ModelSelection,
@@ -327,7 +328,8 @@ function ensureProviderInstanceMutationAllowed(
 ): Effect.Effect<void, ServerSettingsError> {
   if (
     mutation.instanceId === HOSTED_DEFAULT_INSTANCE_ID ||
-    mutation.instanceId === HOSTED_CLAUDE_INSTANCE_ID
+    mutation.instanceId === HOSTED_CLAUDE_INSTANCE_ID ||
+    mutation.instanceId === HOSTED_ONTOSCIENCE_INSTANCE_ID
   ) {
     return Effect.fail(
       new ServerSettingsError({
@@ -365,13 +367,17 @@ function ensureHostedDefaultUnchanged(
     NodeUtil.isDeepStrictEqual(
       current.providerInstances[HOSTED_CLAUDE_INSTANCE_ID],
       next.providerInstances[HOSTED_CLAUDE_INSTANCE_ID],
+    ) &&
+    NodeUtil.isDeepStrictEqual(
+      current.providerInstances[HOSTED_ONTOSCIENCE_INSTANCE_ID],
+      next.providerInstances[HOSTED_ONTOSCIENCE_INSTANCE_ID],
     )
     ? Effect.void
     : Effect.fail(
         new ServerSettingsError({
           settingsPath,
           operation: "write-managed-setting",
-          managedSetting: `providerInstances.${HOSTED_DEFAULT_INSTANCE_ID},providerInstances.${HOSTED_CLAUDE_INSTANCE_ID}`,
+          managedSetting: `providerInstances.${HOSTED_DEFAULT_INSTANCE_ID},providerInstances.${HOSTED_CLAUDE_INSTANCE_ID},providerInstances.${HOSTED_ONTOSCIENCE_INSTANCE_ID}`,
         }),
       );
 }
@@ -401,6 +407,9 @@ export class ServerSettingsService extends Context.Service<
       instance: ProviderInstanceConfig,
     ) => Effect.Effect<ServerSettings, ServerSettingsError>;
     readonly setHostedClaude: (
+      instance: ProviderInstanceConfig,
+    ) => Effect.Effect<ServerSettings, ServerSettingsError>;
+    readonly setHostedOntoScience: (
       instance: ProviderInstanceConfig,
     ) => Effect.Effect<ServerSettings, ServerSettingsError>;
 
@@ -492,6 +501,18 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
             applyProviderInstanceMutation(current, {
               operation: "upsert",
               instanceId: HOSTED_CLAUDE_INSTANCE_ID,
+              instance,
+            }),
+          ),
+        true,
+      ),
+    setHostedOntoScience: (instance) =>
+      updateTestSettings(
+        (current) =>
+          Effect.succeed(
+            applyProviderInstanceMutation(current, {
+              operation: "upsert",
+              instanceId: HOSTED_ONTOSCIENCE_INSTANCE_ID,
               instance,
             }),
           ),
@@ -1829,6 +1850,19 @@ const make = Effect.gen(function* () {
             applyProviderInstanceMutation(current, {
               operation: "upsert",
               instanceId: HOSTED_CLAUDE_INSTANCE_ID,
+              instance,
+            }),
+          ),
+        true,
+      ),
+    setHostedOntoScience: (instance) =>
+      updateAndPersistSettings(
+        {},
+        (current) =>
+          Effect.succeed(
+            applyProviderInstanceMutation(current, {
+              operation: "upsert",
+              instanceId: HOSTED_ONTOSCIENCE_INSTANCE_ID,
               instance,
             }),
           ),

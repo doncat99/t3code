@@ -34,6 +34,7 @@ const input = {
   homePath: "/host/state/default",
   baseUrl: "http://127.0.0.1:3456/api/codex-default/v1",
   models: [{ slug: "default-model", name: "Default model" }],
+  ontoScienceModels: [{ slug: "native-model", name: "Native model" }],
   claudeHomePath: "/host/state/claude",
   claudeBaseUrl: "http://127.0.0.1:3456/api/claude-default/v1",
   claudeModels: [{ slug: "claude-model", name: "Claude model" }],
@@ -93,6 +94,11 @@ describe("HostedDefault", () => {
                         hostedExecution: true,
                       },
                     });
+                    expect(instances[ProviderInstanceId.make("hostOntoScience")]).toMatchObject({
+                      driver: "ontoscience",
+                      enabled: input.ontoScienceModels.length > 0,
+                      config: { customModels: input.ontoScienceModels },
+                    });
                     reconciliations++;
                   }),
                 reloadSecrets: () => Effect.void,
@@ -111,6 +117,42 @@ describe("HostedDefault", () => {
           ),
         );
         expect(reconciliations).toBe(3);
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+  );
+  it.effect("starts the built-in OntoScience provider without a Codex installation", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const root = yield* fs.makeTempDirectoryScoped();
+        const manifest = `${root}/default.json`;
+        yield* fs.writeFileString(
+          manifest,
+          JSON.stringify({
+            ...input,
+            binaryPath: undefined,
+            models: [],
+            homePath: root,
+            claudeHomePath: `${root}/claude`,
+          }),
+        );
+        yield* Effect.gen(function* () {
+          yield* seedHostedDefault();
+          const settings = yield* ServerSettingsService;
+          const instances = (yield* settings.getSettings).providerInstances;
+          expect(instances[ProviderInstanceId.make("hostOntoScience")]).toMatchObject({
+            driver: "ontoscience",
+            enabled: true,
+            config: { customModels: input.ontoScienceModels },
+          });
+          expect(instances[HOSTED_DEFAULT_INSTANCE_ID]).toMatchObject({
+            enabled: false,
+            config: { binaryPath: "" },
+          });
+        }).pipe(
+          Effect.provideService(HostProcess.Environment, { T3CODE_HOSTED_DEFAULT: manifest }),
+          Effect.provide(Layer.merge(ServerSettingsService.layerTest({}), installationLayer(root))),
+        );
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
   );

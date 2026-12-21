@@ -40,7 +40,11 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { rpcInitialItems } from "./rpcInitialItems.ts";
 import { subscribeChatGptHandoff } from "./provider/CodexChatGptHandoff.ts";
-import { HOSTED_CLAUDE_INSTANCE_ID, HOSTED_DEFAULT_INSTANCE_ID } from "@t3tools/contracts";
+import {
+  HOSTED_CLAUDE_INSTANCE_ID,
+  HOSTED_DEFAULT_INSTANCE_ID,
+  HOSTED_ONTOSCIENCE_INSTANCE_ID,
+} from "@t3tools/contracts";
 import { refreshHostedProviders } from "./provider/ProviderInstanceRegistryHydration.ts";
 import {
   AcpRegistryOperationError,
@@ -3435,7 +3439,7 @@ export const layerWsRpc = (
                     new ProviderSetupError({
                       instanceId: HOSTED_DEFAULT_INSTANCE_ID,
                       operation: "refresh-hosted-providers",
-                      detail: "The host Codex and Claude model catalogs could not be refreshed.",
+                      detail: "The host provider model catalogs could not be refreshed.",
                       cause,
                     }),
                 ),
@@ -3444,6 +3448,7 @@ export const layerWsRpc = (
                 [
                   providerRegistry.refreshInstance(HOSTED_DEFAULT_INSTANCE_ID),
                   providerRegistry.refreshInstance(HOSTED_CLAUDE_INSTANCE_ID),
+                  providerRegistry.refreshInstance(HOSTED_ONTOSCIENCE_INSTANCE_ID),
                 ],
                 { concurrency: "unbounded" },
               );

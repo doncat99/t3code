@@ -455,6 +455,7 @@ function makeMutableServerSettingsService(
         }),
       setHostedDefault: () => Effect.die("Unexpected hosted Default update"),
       setHostedClaude: () => Effect.die("Unexpected hosted Claude update"),
+      setHostedOntoScience: () => Effect.die("Unexpected hosted OntoScience update"),
       updateProjectMcpServer: () => Effect.die("Unexpected MCP server update"),
       withSettingsSnapshot: (use) => Ref.get(settingsRef).pipe(Effect.flatMap(use)),
       get streamChanges() {

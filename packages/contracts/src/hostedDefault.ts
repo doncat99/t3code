@@ -37,6 +37,11 @@ export const HostedDefault = Schema.Struct({
         models.length,
     ),
   ),
+  ontoScienceModels: Schema.Array(CustomModelEntry).check(
+    Schema.makeFilter(
+      (models) => new Set(models.map((model) => model.slug)).size === models.length,
+    ),
+  ),
   claudeHomePath: NonEmpty,
   claudeBaseUrl: GatewayUrl,
   claudeModels: Schema.Array(CustomModelEntry).check(
@@ -56,3 +61,5 @@ export const HostedDefault = Schema.Struct({
 
 export const HOSTED_DEFAULT_INSTANCE_ID = ProviderInstanceId.make("hostDefault");
 export const HOSTED_CLAUDE_INSTANCE_ID = ProviderInstanceId.make("hostClaude");
+
+export const HOSTED_ONTOSCIENCE_INSTANCE_ID = ProviderInstanceId.make("hostOntoScience");

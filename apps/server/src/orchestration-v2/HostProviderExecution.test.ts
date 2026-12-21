@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "@effect/vitest";
 import { ProviderInstanceId, RunAttemptId, RunId, ThreadId } from "@t3tools/contracts";
-import { acquireHostProviderExecution, type HostProviderAttempt } from "./HostProviderExecution.ts";
+import {
+  acquireHostProviderExecution,
+  streamHostProviderChat,
+  type HostProviderAttempt,
+} from "./HostProviderExecution.ts";
 
 const broker = JSON.stringify({
   endpoint: "http://127.0.0.1:4321/api/t3/provider-execution",
@@ -8,6 +12,7 @@ const broker = JSON.stringify({
   instances: [
     { instanceId: "hostDefault", provider: "codex" },
     { instanceId: "hostClaude", provider: "claude" },
+    { instanceId: "hostOntoScience", provider: "ontoscience" },
   ],
 });
 const attempt: HostProviderAttempt = {
@@ -133,6 +138,139 @@ describe("attempt-time host provider execution", () => {
     const lease = await acquireHostProviderExecution(broker, claude, signal(), request);
     expect(lease?.execution).toMatchObject({ provider: "claude", model: "claude-model" });
     await lease?.release();
+  });
+
+  it("streams split SSE frames through an attempt-scoped OntoScience execution", async () => {
+    const execution = {
+      ...material({ ...attempt, provider: "ontoscience" }),
+      provider: "ontoscience" as const,
+      endpoint: "http://127.0.0.1:4321/api/ontoscience-default/v1",
+    };
+    const chunks = [
+      'data: {"choices":[{"delta":{"content":"hello "}}]}\n\n',
+      'data: {"choices":[{"delta":{"content":"world"},"finish_reason":"stop"}]}\n\n',
+      'data: {"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":4}}\n\n',
+      "data: [DONE]\n\n",
+    ];
+    const request = vi.fn<typeof fetch>(
+      async () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              const encoder = new TextEncoder();
+              for (const chunk of chunks) {
+                const bytes = encoder.encode(chunk);
+                controller.enqueue(bytes.slice(0, 9));
+                controller.enqueue(bytes.slice(9));
+              }
+              controller.close();
+            },
+          }),
+          { headers: { "content-type": "text/event-stream" } },
+        ),
+    );
+    const updates: Array<string> = [];
+    const result = await streamHostProviderChat({
+      execution,
+      messages: [{ role: "user", content: "hello" }],
+      signal: signal(),
+      request,
+      onText: async (value) => {
+        updates.push(value);
+      },
+    });
+    expect(String(request.mock.calls[0]?.[0])).toBe(
+      "http://127.0.0.1:4321/api/ontoscience-default/v1/chat/completions",
+    );
+    expect(result).toMatchObject({
+      text: "hello world",
+      usage: { inputTokens: 12, outputTokens: 4 },
+    });
+    expect(updates).toEqual(["hello ", "hello world"]);
+  });
+
+  it("reassembles streamed tool calls and sends the selected model and tools", async () => {
+    const execution = {
+      ...material({ ...attempt, provider: "ontoscience" }),
+      provider: "ontoscience" as const,
+      endpoint: "http://127.0.0.1:4321/api/ontoscience-default/v1",
+    };
+    const frames = [
+      'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call-","function":{"name":"search_","arguments":"{\\"q\\":"}}]}}]}\n\n',
+      'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"1","function":{"name":"docs","arguments":"\\"ontoscience\\"}"}}]},"finish_reason":"tool_calls"}]}\n\n',
+      "data: [DONE]\n\n",
+    ];
+    const request = vi.fn<typeof fetch>(
+      async () =>
+        new Response(frames.join(""), {
+          headers: { "content-type": "text/event-stream" },
+        }),
+    );
+    const result = await streamHostProviderChat({
+      execution,
+      messages: [{ role: "user", content: "find docs" }],
+      tools: [
+        { type: "function", function: { name: "search_docs", parameters: { type: "object" } } },
+      ],
+      signal: signal(),
+      request,
+      onText: async () => {},
+    });
+    const body = JSON.parse(String(request.mock.calls[0]?.[1]?.body)) as Record<string, unknown>;
+    expect(body.model).toBe(execution.model);
+    expect(body.tools).toHaveLength(1);
+    expect(result.toolCalls).toEqual([
+      {
+        id: "call-1",
+        type: "function",
+        function: { name: "search_docs", arguments: '{"q":"ontoscience"}' },
+      },
+    ]);
+  });
+
+  it("settles an aborted streaming request as cancelled without exposing credential data", async () => {
+    const controller = new AbortController();
+    const execution = { ...material(), provider: "ontoscience" as const };
+    const request = vi.fn<typeof fetch>(
+      (_url, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(new Error(execution.apiKey)), {
+            once: true,
+          });
+          controller.abort();
+        }),
+    );
+    await expect(
+      streamHostProviderChat({
+        execution,
+        messages: [],
+        signal: controller.signal,
+        request,
+        onText: async () => {},
+      }),
+    ).rejects.toThrow("cancelled");
+    await expect(
+      streamHostProviderChat({
+        execution,
+        messages: [],
+        signal: signal(),
+        request: async () => new Response("provider secret body", { status: 503 }),
+        onText: async () => {},
+      }),
+    ).rejects.not.toThrow(execution.apiKey);
+  });
+
+  it("rejects non-streaming upstream responses without exposing their body", async () => {
+    const execution = { ...material(), provider: "ontoscience" as const };
+    await expect(
+      streamHostProviderChat({
+        execution,
+        messages: [],
+        signal: signal(),
+        request: async () => new Response("secret-provider-token", { status: 500 }),
+        onText: async () => {},
+      }),
+    ).rejects.toThrow("Host chat streaming request failed");
   });
 
   it("releases mismatched credentials before rejecting them", async () => {

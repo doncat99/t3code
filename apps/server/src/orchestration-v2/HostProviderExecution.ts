@@ -5,10 +5,235 @@ import * as Schema from "effect/Schema";
 
 export interface HostProviderExecution {
   readonly attemptId: RunAttemptId;
-  readonly provider: "claude" | "codex";
+  readonly provider: "claude" | "codex" | "ontoscience";
   readonly endpoint: string;
   readonly apiKey: string;
   readonly model: string;
+}
+
+export interface HostProviderChatMessage {
+  readonly role: "system" | "user" | "assistant" | "tool";
+  readonly content: string | null;
+  readonly tool_call_id?: string;
+  readonly tool_calls?: ReadonlyArray<{
+    readonly id: string;
+    readonly type: "function";
+    readonly function: { readonly name: string; readonly arguments: string };
+  }>;
+}
+
+export interface HostProviderChatTool {
+  readonly type: "function";
+  readonly function: {
+    readonly name: string;
+    readonly description?: string;
+    readonly parameters: unknown;
+  };
+}
+
+export interface HostProviderChatResult {
+  readonly text: string;
+  readonly reasoning: string;
+  readonly toolCalls: ReadonlyArray<{
+    readonly id: string;
+    readonly type: "function";
+    readonly function: { readonly name: string; readonly arguments: string };
+  }>;
+  readonly usage?: { readonly inputTokens: number; readonly outputTokens: number };
+}
+
+const MAX_CHAT_REQUEST_BYTES = 8 * 1024 * 1024;
+const MAX_CHAT_RESPONSE_BYTES = 8 * 1024 * 1024;
+const MAX_CHAT_FRAME_BYTES = 1024 * 1024;
+const MAX_CHAT_TOOL_CALLS = 64;
+const HOST_CHAT_TIMEOUT_MS = 10 * 60_000;
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** Streams one authenticated OpenAI-compatible turn through the local attempt relay. */
+export async function streamHostProviderChat(input: {
+  readonly execution: HostProviderExecution;
+  readonly messages: ReadonlyArray<HostProviderChatMessage>;
+  readonly tools?: ReadonlyArray<HostProviderChatTool>;
+  readonly signal: AbortSignal;
+  readonly onText: (text: string, reasoning: string) => Promise<void>;
+  readonly request?: typeof fetch;
+}): Promise<HostProviderChatResult> {
+  const endpoint = localEndpoint(input.execution.endpoint);
+  const url = new URL(`${endpoint.pathname.replace(/\/$/, "")}/chat/completions`, endpoint.origin);
+  const body = JSON.stringify({
+    model: input.execution.model,
+    messages: input.messages,
+    stream: true,
+    stream_options: { include_usage: true },
+    ...(input.tools?.length ? { tools: input.tools } : {}),
+  });
+  if (Buffer.byteLength(body) > MAX_CHAT_REQUEST_BYTES) {
+    throw new Error("Host chat request exceeds the application limit.");
+  }
+
+  const timeoutSignal = AbortSignal.timeout(HOST_CHAT_TIMEOUT_MS);
+  const signal = AbortSignal.any([input.signal, timeoutSignal]);
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  let buffer = "";
+  let eventData: Array<string> = [];
+  let eventBytes = 0;
+  let responseBytes = 0;
+  let done = false;
+  let finishReason: string | undefined;
+  let text = "";
+  let reasoning = "";
+  let usage: HostProviderChatResult["usage"];
+  const toolCalls = new Map<number, { id: string; name: string; arguments: string }>();
+
+  const dispatch = async () => {
+    const data = eventData.join("\n");
+    eventData = [];
+    eventBytes = 0;
+    if (!data) return;
+    if (data === "[DONE]") {
+      done = true;
+      return;
+    }
+    let frame: unknown;
+    try {
+      frame = JSON.parse(data);
+    } catch {
+      throw new Error("Host chat stream returned malformed JSON.");
+    }
+    if (!isRecord(frame) || frame.error) throw new Error("Host chat stream returned an error.");
+    if (
+      isRecord(frame.usage) &&
+      Number.isSafeInteger(frame.usage.prompt_tokens) &&
+      Number.isSafeInteger(frame.usage.completion_tokens) &&
+      (frame.usage.prompt_tokens as number) >= 0 &&
+      (frame.usage.completion_tokens as number) >= 0
+    ) {
+      usage = {
+        inputTokens: frame.usage.prompt_tokens as number,
+        outputTokens: frame.usage.completion_tokens as number,
+      };
+    }
+    if (!Array.isArray(frame.choices))
+      throw new Error("Host chat stream returned invalid choices.");
+    const choice: unknown = frame.choices[0];
+    if (choice === undefined) return;
+    if (!isRecord(choice) || !isRecord(choice.delta)) {
+      throw new Error("Host chat stream returned an invalid delta.");
+    }
+    if (typeof choice.finish_reason === "string") finishReason = choice.finish_reason;
+    if (typeof choice.delta.content === "string") text += choice.delta.content;
+    if (typeof choice.delta.reasoning_content === "string")
+      reasoning += choice.delta.reasoning_content;
+    if (Array.isArray(choice.delta.tool_calls)) {
+      for (const part of choice.delta.tool_calls) {
+        if (
+          !isRecord(part) ||
+          !Number.isSafeInteger(part.index) ||
+          (part.index as number) < 0 ||
+          (part.index as number) >= MAX_CHAT_TOOL_CALLS
+        ) {
+          throw new Error("Host chat stream returned an invalid tool call.");
+        }
+        const index = part.index as number;
+        const call = toolCalls.get(index) ?? { id: "", name: "", arguments: "" };
+        if (typeof part.id === "string") call.id += part.id;
+        if (isRecord(part.function)) {
+          if (typeof part.function.name === "string") call.name += part.function.name;
+          if (typeof part.function.arguments === "string")
+            call.arguments += part.function.arguments;
+        }
+        toolCalls.set(index, call);
+      }
+    }
+    if (
+      typeof choice.delta.content === "string" ||
+      typeof choice.delta.reasoning_content === "string"
+    ) {
+      await input.onText(text, reasoning);
+    }
+  };
+
+  try {
+    const response = await (input.request ?? fetch)(url, {
+      method: "POST",
+      redirect: "error",
+      headers: {
+        authorization: `Bearer ${input.execution.apiKey}`,
+        accept: "text/event-stream",
+        "content-type": "application/json",
+      },
+      body,
+      signal,
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new Error(`Host chat failed with HTTP ${response.status}.`);
+    }
+    if (
+      !response.body ||
+      !response.headers.get("content-type")?.toLowerCase().includes("text/event-stream")
+    ) {
+      await response.body?.cancel();
+      throw new Error("Host chat did not return an event stream.");
+    }
+    reader = response.body.getReader();
+    const decoder = new TextDecoder("utf-8", { fatal: true });
+    while (!done) {
+      const next = await reader.read();
+      if (next.done) break;
+      responseBytes += next.value.byteLength;
+      if (responseBytes > MAX_CHAT_RESPONSE_BYTES)
+        throw new Error("Host chat response exceeds the application limit.");
+      buffer += decoder.decode(next.value, { stream: true });
+      let newline: number;
+      while (!done && (newline = buffer.indexOf("\n")) >= 0) {
+        const line = buffer.slice(0, newline).replace(/\r$/, "");
+        buffer = buffer.slice(newline + 1);
+        if (line === "") {
+          await dispatch();
+        } else if (line.startsWith("data:")) {
+          const data = line.slice(5).replace(/^ /, "");
+          eventBytes += Buffer.byteLength(data);
+          if (eventBytes > MAX_CHAT_FRAME_BYTES)
+            throw new Error("Host chat frame exceeds the application limit.");
+          eventData.push(data);
+        }
+      }
+      if (Buffer.byteLength(buffer) > MAX_CHAT_FRAME_BYTES)
+        throw new Error("Host chat stream line exceeds the application limit.");
+    }
+    if (!done) {
+      buffer += decoder.decode();
+      if (buffer.startsWith("data:")) eventData.push(buffer.slice(5).replace(/^ /, ""));
+      await dispatch();
+    }
+    if (!done || !finishReason || !["stop", "tool_calls"].includes(finishReason)) {
+      throw new Error("Host chat stream ended before a complete turn.");
+    }
+    const completedCalls = [...toolCalls.entries()]
+      .sort(([left], [right]) => left - right)
+      .map(([, call]) => {
+        if (!call.id || !call.name)
+          throw new Error("Host chat stream returned an incomplete tool call.");
+        return {
+          id: call.id,
+          type: "function" as const,
+          function: { name: call.name, arguments: call.arguments },
+        };
+      });
+    if ((finishReason === "tool_calls") !== completedCalls.length > 0) {
+      throw new Error("Host chat stream returned inconsistent tool completion state.");
+    }
+    return { text, reasoning, toolCalls: completedCalls, ...(usage ? { usage } : {}) };
+  } catch {
+    if (input.signal.aborted) throw new Error("Host chat request was cancelled.");
+    if (timeoutSignal.aborted) throw new Error("Host chat request timed out.");
+    throw new Error("Host chat streaming request failed.");
+  } finally {
+    await reader?.cancel().catch(() => undefined);
+    reader?.releaseLock();
+  }
 }
 
 const NonEmpty = Schema.String.check(Schema.isMinLength(1));
@@ -18,13 +243,13 @@ const Broker = Schema.Struct({
   instances: Schema.Array(
     Schema.Struct({
       instanceId: NonEmpty,
-      provider: Schema.Literals(["claude", "codex"]),
+      provider: Schema.Literals(["claude", "codex", "ontoscience"]),
     }),
   ),
 });
 const Material = Schema.Struct({
   attemptId: NonEmpty,
-  provider: Schema.Literals(["claude", "codex"]),
+  provider: Schema.Literals(["claude", "codex", "ontoscience"]),
   endpoint: NonEmpty,
   apiKey: NonEmpty,
   model: NonEmpty,
@@ -113,7 +338,11 @@ export async function acquireHostProviderExecution(
     (instance) => instance.instanceId === attempt.instanceId,
   );
   if (instances.length === 0) {
-    if (attempt.instanceId === "hostDefault" || attempt.instanceId === "hostClaude") {
+    if (
+      attempt.instanceId === "hostDefault" ||
+      attempt.instanceId === "hostClaude" ||
+      attempt.instanceId === "hostOntoScience"
+    ) {
       throw new Error("Host execution broker does not authorize the selected instance.");
     }
     return undefined;

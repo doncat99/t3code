@@ -42,21 +42,28 @@ function provider(input: {
   };
 }
 
-it("keeps host-injected Default out of the ordinary provider picker", () => {
+it("keeps host-injected execution under one logical Codex or Claude picker entry", () => {
   const [hostedDefault] = deriveProviderInstanceEntries([
     provider({ provider: ProviderDriverKind.make("codex"), instanceId: "hostDefault" }),
   ]);
   expect(hostedDefault).toBeDefined();
-  expect(isProviderInstancePickerVisible(hostedDefault!)).toBe(false);
+  expect(hostedDefault?.instanceId).toBe(ProviderInstanceId.make("codex"));
+  expect(isProviderInstancePickerVisible(hostedDefault!)).toBe(true);
   expect(isProviderInstancePickerVisible(hostedDefault!, true)).toBe(true);
   const [hostedClaude] = deriveProviderInstanceEntries([
     provider({ provider: ProviderDriverKind.make("claudeAgent"), instanceId: "hostClaude" }),
   ]);
-  expect(isProviderInstancePickerVisible(hostedClaude!)).toBe(false);
+  expect(hostedClaude?.instanceId).toBe(ProviderInstanceId.make("claudeAgent"));
+  expect(isProviderInstancePickerVisible(hostedClaude!)).toBe(true);
   expect(isProviderInstancePickerVisible(hostedClaude!, true)).toBe(true);
+  const [hostedOntoScience] = deriveProviderInstanceEntries([
+    provider({ provider: ProviderDriverKind.make("ontoscience"), instanceId: "hostOntoScience" }),
+  ]);
+  expect(isProviderInstancePickerVisible(hostedOntoScience!)).toBe(false);
+  expect(isProviderInstancePickerVisible(hostedOntoScience!, true)).toBe(true);
 });
 
-it("omits models from an unavailable hosted execution source", () => {
+it("keeps a disabled hosted source unavailable in its own logical provider", () => {
   const entries = deriveProviderInstanceEntries([
     provider({
       provider: ProviderDriverKind.make("codex"),
@@ -70,11 +77,12 @@ it("omits models from an unavailable hosted execution source", () => {
       models: [model("unavailable-model")],
     }),
   ]);
-  expect(entries).toHaveLength(1);
+  expect(entries).toHaveLength(2);
   expect(entries[0]?.models.map((entry) => entry.slug)).toEqual(["available-model"]);
+  expect(entries[1]).toMatchObject({ displayName: "Claude", enabled: false });
 });
 
-it("presents hosted Codex and Claude models as one OntoScience provider", () => {
+it("keeps OntoScience separate from Codex and Claude model groups", () => {
   const entries = deriveProviderInstanceEntries([
     provider({
       provider: ProviderDriverKind.make("codex"),
@@ -88,20 +96,25 @@ it("presents hosted Codex and Claude models as one OntoScience provider", () => 
       displayName: "OntoScience",
       models: [model("tool-use-model")],
     }),
+    provider({
+      provider: ProviderDriverKind.make("ontoscience"),
+      instanceId: "hostOntoScience",
+      displayName: "OntoScience",
+      models: [model("builtin-model")],
+    }),
     provider({ provider: ProviderDriverKind.make("codex"), instanceId: "codex" }),
     provider({ provider: ProviderDriverKind.make("claudeAgent"), instanceId: "claudeAgent" }),
   ]);
 
   expect(entries.map((entry) => entry.instanceId)).toEqual([
-    ProviderInstanceId.make("hostDefault"),
     ProviderInstanceId.make("codex"),
     ProviderInstanceId.make("claudeAgent"),
+    ProviderInstanceId.make("hostOntoScience"),
   ]);
-  expect(entries[0]).toMatchObject({ displayName: "OntoScience" });
-  expect(entries[0]?.models.map((entry) => entry.slug)).toEqual([
-    "responses-model",
-    "tool-use-model",
-  ]);
+  expect(entries.map((entry) => entry.displayName)).toEqual(["Codex", "Claude", "OntoScience"]);
+  expect(entries[0]?.models.map((entry) => entry.slug)).toEqual(["responses-model"]);
+  expect(entries[1]?.models.map((entry) => entry.slug)).toEqual(["tool-use-model"]);
+  expect(entries[2]?.models.map((entry) => entry.slug)).toEqual(["builtin-model"]);
 });
 
 it("presents all Codex and Claude instances as one logical provider each", () => {

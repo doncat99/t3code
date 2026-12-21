@@ -25,6 +25,7 @@ import {
   RunAttemptId,
   NodeId,
   ThreadId,
+  ProviderDriverKind,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -1511,7 +1512,9 @@ export const layer: Layer.Layer<
           ? "claude"
           : providerThread.driver === CODEX_DRIVER_KIND
             ? "codex"
-            : undefined;
+            : providerThread.driver === ProviderDriverKind.make("ontoscience")
+              ? "ontoscience"
+              : undefined;
       let releaseHostExecution = Effect.void;
       let releaseHostSession = Effect.void;
       let executionOwnsSession = false;
@@ -1524,7 +1527,9 @@ export const layer: Layer.Layer<
                   ? "codex"
                   : run.modelSelection.instanceId === "hostClaude"
                     ? "claude"
-                    : undefined;
+                    : run.modelSelection.instanceId === "hostOntoScience"
+                      ? "ontoscience"
+                      : undefined;
               if (hostedProvider !== undefined && providerKind !== hostedProvider) {
                 return yield* new ProviderSessionManager.ProviderSessionOpenError({
                   instanceId: run.modelSelection.instanceId,
@@ -3217,6 +3222,35 @@ export const layer: Layer.Layer<
                   const requestText =
                     turnInput.resume && prompted && userText === "" ? RESUME_PROMPT : userText;
                   const text = slashCommand ? userText : withInlineContext(context, requestText);
+                  const history =
+                    providerKind === "ontoscience"
+                      ? yield* projectionStore.getThreadRecords(threadId, ["messages", "runs"], {
+                          recentMessageLimit: 257,
+                          latestRunLimit: 129,
+                        })
+                      : undefined;
+                  if (history && (history.messages.length > 256 || history.runs.length > 128)) {
+                    return yield* new ProviderAdapter.ProviderAdapterProtocolError({
+                      driver: session.driver,
+                      detail:
+                        "Conversation exceeds the HTTP context budget. Start a new thread with a context handoff.",
+                    });
+                  }
+                  const historyRuns = new Set(
+                    history?.runs
+                      .filter(
+                        (source) =>
+                          source.providerThreadId === providerThread.id &&
+                          source.ordinal < run.ordinal,
+                      )
+                      .map((source) => source.id),
+                  );
+                  const conversationHistory = history?.messages.filter(
+                    (source) =>
+                      source.id !== turnInput.message.messageId &&
+                      source.runId !== null &&
+                      historyRuns.has(source.runId),
+                  );
                   const operation =
                     turnInput.resume && !prompted
                       ? (session.resumeTurn?.({
@@ -3231,6 +3265,7 @@ export const layer: Layer.Layer<
                         ))
                       : start({
                           ...(prompted ? contextInput : startInput),
+                          ...(conversationHistory ? { conversationHistory } : {}),
                           message: {
                             ...turnInput.message,
                             text,

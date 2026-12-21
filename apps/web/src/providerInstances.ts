@@ -91,27 +91,32 @@ export function isProviderInstancePickerVisible(
     entry.enabled &&
     (includeHostDefault ||
       (entry.instanceId !== ProviderInstanceId.make("hostDefault") &&
-        entry.instanceId !== ProviderInstanceId.make("hostClaude")))
+        entry.instanceId !== ProviderInstanceId.make("hostClaude") &&
+        entry.instanceId !== ProviderInstanceId.make("hostOntoScience")))
   );
 }
 
 type LogicalProviderGroup = "ontoscience" | "codex" | "claude";
 
 function logicalProviderGroup(entry: ProviderInstanceEntry): LogicalProviderGroup | undefined {
+  if (entry.instanceId === ProviderInstanceId.make("hostOntoScience")) return "ontoscience";
   if (
+    entry.driverKind === "codex" ||
     entry.instanceId === ProviderInstanceId.make("hostDefault") ||
-    entry.instanceId === ProviderInstanceId.make("hostClaude")
+    entry.instanceId.toString().startsWith("codex")
   )
-    return "ontoscience";
-  if (entry.driverKind === "codex" || entry.instanceId.toString().startsWith("codex"))
     return "codex";
-  if (entry.driverKind === "claudeAgent" || entry.instanceId.toString().startsWith("claude"))
+  if (
+    entry.driverKind === "claudeAgent" ||
+    entry.instanceId === ProviderInstanceId.make("hostClaude") ||
+    entry.instanceId.toString().startsWith("claude")
+  )
     return "claude";
   return undefined;
 }
 
 function logicalProviderCanonicalId(group: LogicalProviderGroup): ProviderInstanceId {
-  if (group === "ontoscience") return ProviderInstanceId.make("hostDefault");
+  if (group === "ontoscience") return ProviderInstanceId.make("hostOntoScience");
   if (group === "codex") return ProviderInstanceId.make("codex");
   return ProviderInstanceId.make("claudeAgent");
 }
