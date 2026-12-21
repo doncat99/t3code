@@ -112,6 +112,32 @@ function Column() {
   );
 }
 
+it("distinguishes unreported reasoning levels from a reported empty list", async () => {
+  function EmptyKnownLevels() {
+    const traits = traitsInput([], () => undefined);
+    return (
+      <ComposerEffortColumn
+        traits={{
+          ...traits,
+          models: [{ ...models[0]!, details: { reasoningLevels: [] }, capabilities: null }],
+        }}
+      />
+    );
+  }
+
+  const unknownTraits = {
+    ...traitsInput([], () => undefined),
+    models: [{ ...models[0]!, capabilities: null }],
+  };
+  await using unknownScreen = await render(<ComposerEffortColumn traits={unknownTraits} />, {
+    router: false,
+  });
+  await expect.element(unknownScreen.getByText("Unavailable", { exact: true })).toBeVisible();
+
+  await using knownScreen = await render(<EmptyKnownLevels />, { router: false });
+  await expect.element(knownScreen.getByText("No effort levels", { exact: true })).toBeVisible();
+});
+
 it("persists the supported output detail selection through native model options", async () => {
   function OutputDetail() {
     const [options, setOptions] = useState<ReadonlyArray<ProviderOptionSelection>>([]);

@@ -1041,6 +1041,7 @@ export const makeOntoScienceAdapterV2 = Effect.fn("makeOntoScienceAdapterV2")(fu
                       status: "failed",
                       failure,
                       failureItemOrdinal: base.ordinal,
+                      failureItemId: base.id,
                       threadDisposition: "reusable",
                     });
                   }

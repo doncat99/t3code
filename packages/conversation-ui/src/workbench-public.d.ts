@@ -56,6 +56,10 @@ export interface ComposerHostState {
 }
 
 export interface WorkbenchHostOptions {
+  readonly isOntoScienceProviderForCodexEnabled?: () => boolean;
+  readonly setOntoScienceProviderForCodexEnabled?: (enabled: boolean) => Promise<void>;
+  readonly isOntoScienceProviderForClaudeEnabled?: () => boolean;
+  readonly setOntoScienceProviderForClaudeEnabled?: (enabled: boolean) => Promise<void>;
   readonly onComposerToolsChange?: (container: HTMLElement, state: ComposerHostState) => void;
   readonly onComposerToolsUnmount?: (container: HTMLElement) => void;
   readonly conversation?: ConversationHost;

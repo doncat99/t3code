@@ -364,13 +364,7 @@ export function parseCodexModelListResponse(
             ),
           }
         : {}),
-      ...(model.supportedReasoningEfforts.length
-        ? {
-            reasoningLevels: model.supportedReasoningEfforts.map(
-              (effort) => effort.reasoningEffort,
-            ),
-          }
-        : {}),
+      reasoningLevels: model.supportedReasoningEfforts.map((effort) => effort.reasoningEffort),
     },
   }));
 }

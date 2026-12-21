@@ -217,6 +217,84 @@ describe("OntoScience MCP input", () => {
       }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 
+  it.live("reuses the emitted error item for the failed terminal event", () =>
+    Effect.gen(function* () {
+      const instanceId = ProviderInstanceId.make("hostOntoScience");
+      const threadId = ThreadId.make("thread-ontoscience-error");
+      const providerSessionId = ProviderSessionId.make("provider-session-ontoscience-error");
+      const selection = { instanceId, model: "hosted-chat-model" };
+      const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+        cwd: "/workspace",
+      });
+      const originalFetch = globalThis.fetch;
+      vi.stubGlobal(
+        "fetch",
+        async () =>
+          new Response(JSON.stringify({ error: { message: "upstream unavailable" } }), {
+            status: 503,
+            headers: { "content-type": "application/json" },
+          }),
+      );
+      try {
+        const adapter = yield* makeOntoScienceAdapterV2({ instanceId });
+        const session = yield* adapter.openSession({
+          threadId,
+          providerSessionId,
+          modelSelection: selection,
+          runtimePolicy,
+        });
+        const providerThread = yield* session.ensureThread({
+          threadId,
+          modelSelection: selection,
+          runtimePolicy,
+        });
+        const turn = makeTurnInput({
+          threadId,
+          providerThread,
+          instanceId,
+          runtimePolicy,
+          now: yield* DateTime.now,
+          ordinal: 1,
+          modelSelection: selection,
+        });
+        yield* session.startTurn({
+          ...turn,
+          hostProviderExecution: {
+            attemptId: turn.attemptId,
+            provider: "ontoscience",
+            endpoint: "http://127.0.0.1:4321/api/ontoscience-default/v1",
+            apiKey: "ephemeral-test-grant",
+            model: selection.model,
+          },
+        });
+        const events = Array.from(
+          yield* session.events.pipe(
+            Stream.takeUntil((event) => event.type === "turn.terminal"),
+            Stream.runCollect,
+            Effect.timeout("10 seconds"),
+          ),
+        );
+        const errorItem = events.find(
+          (event) => event.type === "turn_item.updated" && event.turnItem.type === "error",
+        );
+        const terminal = events.find(
+          (event) => event.type === "turn.terminal" && event.status === "failed",
+        );
+        expect(errorItem?.type).toBe("turn_item.updated");
+        expect(terminal?.type).toBe("turn.terminal");
+        if (errorItem?.type !== "turn_item.updated" || terminal?.type !== "turn.terminal") {
+          throw new Error("OntoScience failure did not emit both failure events");
+        }
+        expect(terminal.failureItemId).toBe(errorItem.turnItem.id);
+        expect(terminal.failureItemOrdinal).toBe(errorItem.turnItem.ordinal);
+      } finally {
+        vi.stubGlobal("fetch", originalFetch);
+      }
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
   it.live(
     "maps streamed MCP tool calls through T3 tool events and back into the next request",
     () =>

@@ -5,7 +5,7 @@ import {
   resolveProjectProviderInstanceEnabled,
   type ModelSelection,
   type ProjectId,
-  type ProviderDriverKind,
+  ProviderDriverKind,
   ProviderInstanceId,
   type ServerProvider,
   type ServerProviderModel,
@@ -101,15 +101,13 @@ type LogicalProviderGroup = "ontoscience" | "codex" | "claude";
 function logicalProviderGroup(entry: ProviderInstanceEntry): LogicalProviderGroup | undefined {
   if (entry.instanceId === ProviderInstanceId.make("hostOntoScience")) return "ontoscience";
   if (
-    entry.driverKind === "codex" ||
-    entry.instanceId === ProviderInstanceId.make("hostDefault") ||
-    entry.instanceId.toString().startsWith("codex")
+    entry.instanceId === defaultInstanceIdForDriver(ProviderDriverKind.make("codex")) ||
+    entry.instanceId === ProviderInstanceId.make("hostDefault")
   )
     return "codex";
   if (
-    entry.driverKind === "claudeAgent" ||
-    entry.instanceId === ProviderInstanceId.make("hostClaude") ||
-    entry.instanceId.toString().startsWith("claude")
+    entry.instanceId === defaultInstanceIdForDriver(ProviderDriverKind.make("claudeAgent")) ||
+    entry.instanceId === ProviderInstanceId.make("hostClaude")
   )
     return "claude";
   return undefined;

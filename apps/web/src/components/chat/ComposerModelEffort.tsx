@@ -304,7 +304,11 @@ function EffortLevels(props: { traits: TraitsSelectionInput }) {
       </>
     );
   }
-  if (!effort && !verbosity && others.length === 0) return <NoEffortRow />;
+  if (!effort && !verbosity && others.length === 0) {
+    const selectedModel = props.traits.models.find((model) => model.slug === props.traits.model);
+    const reasoningLevels = selectedModel?.details?.reasoningLevels;
+    return <NoEffortRow reported={reasoningLevels !== undefined && reasoningLevels.length === 0} />;
+  }
   // Prompt-controlled Ultrathink locks manual reasoning changes.
   const locked =
     effort?.descriptor.id === traits.primarySelectDescriptor?.id && traits.ultrathinkInBodyText;
@@ -575,10 +579,10 @@ function OptionSwitchRow(props: {
   );
 }
 
-function NoEffortRow() {
+function NoEffortRow(props: { reported: boolean }) {
   return (
     <div className="flex h-8 items-center px-2 text-muted-foreground text-sm">
-      <T>No effort levels</T>
+      {props.reported ? <T>No effort levels</T> : <T>Unavailable</T>}
     </div>
   );
 }
@@ -613,7 +617,7 @@ export function ComposerEffortColumn(props: { traits: TraitsSelectionInput | nul
       }}
     >
       <div className="min-w-0" onKeyDownCapture={moveBetweenRows}>
-        {props.traits ? <EffortLevels traits={props.traits} /> : <NoEffortRow />}
+        {props.traits ? <EffortLevels traits={props.traits} /> : <NoEffortRow reported={false} />}
       </div>
     </ConfigProvider>
   );

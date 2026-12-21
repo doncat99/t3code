@@ -18715,6 +18715,9 @@
   "8c1ea46356f640a8": "Reducir el intervalo de comprobación de estado de proveedores",
   "a36126c542953a4f": "Intervalo de comprobación de estado de proveedores en segundos",
   "0992fd545f355637": "Aumentar el intervalo de comprobación de estado de proveedores",
+  "b1fd83dc4b557c13": "Usar el canal de OntoScience",
+  "98624fec96011d06": "Usar los modelos y las credenciales de la cuenta de OntoScience para este proveedor.",
+  "6b86112ec61b31e9": ["Usar el canal de OntoScience para ", ["provider"]],
   "dafdcff7a36c60ef": "Cuenta de Grok Build",
   "5c1087e4c251fd0e": "Usando CURSOR_API_KEY. Quítala del entorno de este proveedor para iniciar sesión en el navegador.",
   "8692642720160391": [

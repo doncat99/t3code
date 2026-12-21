@@ -36,7 +36,7 @@ const input = {
   models: [{ slug: "default-model", name: "Default model" }],
   ontoScienceModels: [{ slug: "native-model", name: "Native model" }],
   claudeHomePath: "/host/state/claude",
-  claudeBaseUrl: "http://127.0.0.1:3456/api/claude-default/v1",
+  claudeBaseUrl: "http://127.0.0.1:3456/api/claude-default",
   claudeModels: [{ slug: "claude-model", name: "Claude model" }],
 };
 const decodeHostedDefault = Schema.decodeUnknownSync(HostedDefault);

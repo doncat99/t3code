@@ -309,6 +309,29 @@ it("preserves Codex model details reported by the app server", () => {
   });
 });
 
+it("preserves an explicitly empty Codex reasoning-level list", () => {
+  const [model] = parseCodexModelListResponse({
+    data: [
+      {
+        additionalSpeedTiers: [],
+        defaultReasoningEffort: "none",
+        description: "",
+        displayName: "GPT Test",
+        hidden: false,
+        id: "gpt-test",
+        inputModalities: ["text"],
+        isDefault: true,
+        model: "gpt-test",
+        supportedReasoningEfforts: [],
+      },
+    ],
+    nextCursor: null,
+  });
+  assert.deepStrictEqual(model?.details, {
+    reasoningLevels: [],
+  });
+});
+
 it("uses standard routing when the catalog has no default service tier", () => {
   const capabilities = mapCodexModelCapabilities({
     additionalSpeedTiers: ["fast"],

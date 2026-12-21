@@ -72,6 +72,38 @@ function settingsWithProviderInstances(): UnifiedSettings {
 }
 
 describe("instance-scoped model selection", () => {
+  it("preserves hosted custom model details for Codex, Claude, and OntoScience", () => {
+    const details = {
+      contextWindowTokens: 500000,
+      abilities: ["vision"],
+      description: "Hosted model",
+    };
+    for (const [id, driver] of [
+      ["hostDefault", "codex"],
+      ["hostClaude", "claudeAgent"],
+      ["hostOntoScience", "ontoscience"],
+    ] as const) {
+      const instanceId = ProviderInstanceId.make(id);
+      const entry = deriveProviderInstanceEntries([
+        provider({ instanceId, provider: ProviderDriverKind.make(driver) }),
+      ])[0]!;
+      const settings: UnifiedSettings = {
+        ...DEFAULT_UNIFIED_SETTINGS,
+        providerInstances: {
+          [instanceId]: {
+            driver: ProviderDriverKind.make(driver),
+            config: {
+              customModels: [{ slug: "hosted-model", name: "Hosted model", details }],
+            },
+          },
+        },
+      };
+      expect(getAppModelOptionsForInstance(settings, entry)).toContainEqual(
+        expect.objectContaining({ slug: "hosted-model", details }),
+      );
+    }
+  });
+
   it("falls back when the selected model is hidden", () => {
     const providers = [
       provider({

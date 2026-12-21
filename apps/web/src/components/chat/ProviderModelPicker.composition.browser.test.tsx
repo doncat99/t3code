@@ -358,9 +358,7 @@ it("opens the active provider catalog while keeping the host provider first", as
   );
   expect(providers).toHaveLength(2);
   expect(providers[0]?.getAttribute("data-model-picker-provider")).toBe("hostDefault");
-  expect(providers[0]?.querySelector("img")?.getAttribute("src")).toBe(
-    "/branding/ontoscience-symbol.svg",
-  );
+  expect(providers[0]?.querySelector("img")).toBeNull();
   expect(providers[1]?.getAttribute("data-model-picker-provider")).toBe("hostOntoScience");
   expect(providers[1]?.querySelector("img")?.getAttribute("src")).toBe(
     "/branding/ontoscience-symbol.svg",

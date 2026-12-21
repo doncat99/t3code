@@ -100,6 +100,7 @@ import {
 } from "../ui/empty";
 import { ScrollArea } from "../ui/scroll-area";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
+import { Switch } from "../ui/switch";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { AddProviderInstanceDialog } from "./AddProviderInstanceDialog";
 import { useManagedPolicy } from "~/state/managedPolicy";
@@ -1008,15 +1009,61 @@ export function EnvironmentProviderSettings({
   const favorites = settings.favorites.length > 0 ? settings.favorites : NO_FAVORITES;
 
   const representativeProjectId = projectIds[0];
-  const ontoscienceCredentialMode =
-    readWorkbenchHost()?.isOntoScienceProviderForCodexClaudeEnabled?.() === true;
+  const [ontoscienceCredentialModes, setOntoscienceCredentialModes] = useState(() => {
+    const host = readWorkbenchHost();
+    return {
+      codex: host?.isOntoScienceProviderForCodexEnabled?.() === true,
+      claude: host?.isOntoScienceProviderForClaudeEnabled?.() === true,
+    };
+  });
+  const [updatingOntoScienceMode, setUpdatingOntoScienceMode] = useState(false);
+  const handleOntoScienceCredentialModeChange = async (
+    provider: "codex" | "claude",
+    enabled: boolean,
+  ) => {
+    const host = readWorkbenchHost();
+    const update =
+      provider === "codex"
+        ? host?.setOntoScienceProviderForCodexEnabled
+        : host?.setOntoScienceProviderForClaudeEnabled;
+    if (!update) return;
+    setUpdatingOntoScienceMode(true);
+    let failed = false;
+    try {
+      await update(enabled);
+      setOntoscienceCredentialModes((current) => ({ ...current, [provider]: enabled }));
+      const result = await refreshServerProviders({
+        environmentId,
+        input: { refreshModels: true, reloadSecrets: true },
+      });
+      failed = result._tag !== "Success";
+    } catch {
+      failed = true;
+    }
+    if (failed) {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not update provider instance`,
+        description: gt`The settings update failed.`,
+      });
+    }
+    setUpdatingOntoScienceMode(false);
+  };
   const renderProviderInstance = (row: InstanceRow, mode: "list" | "editor") => {
     const showProjectOverride =
       representativeProjectId !== undefined && supportsProjectProviderOverrides;
+    const credentialProvider =
+      row.driver === "codex" ? "codex" : row.driver === "claudeAgent" ? "claude" : undefined;
     const usesOntoScienceCredentials =
       row.isDefault &&
-      (row.driver === "codex" || row.driver === "claudeAgent") &&
-      ontoscienceCredentialMode;
+      credentialProvider !== undefined &&
+      ontoscienceCredentialModes[credentialProvider];
+    const canChooseOntoScienceCredentials =
+      row.isDefault &&
+      credentialProvider !== undefined &&
+      (credentialProvider === "codex"
+        ? readWorkbenchHost()?.setOntoScienceProviderForCodexEnabled !== undefined
+        : readWorkbenchHost()?.setOntoScienceProviderForClaudeEnabled !== undefined);
     return (
       <ProviderInstanceRow
         key={row.instanceId}
@@ -1041,6 +1088,13 @@ export function EnvironmentProviderSettings({
               : row.instanceId),
         )}
         usesOntoScienceCredentials={usesOntoScienceCredentials}
+        canChooseOntoScienceCredentials={canChooseOntoScienceCredentials}
+        updatingOntoScienceMode={updatingOntoScienceMode}
+        onOntoScienceCredentialModeChange={
+          credentialProvider
+            ? (enabled) => handleOntoScienceCredentialModeChange(credentialProvider, enabled)
+            : undefined
+        }
         isUpdateDispatching={updatingProviderInstanceIds.has(row.instanceId)}
         showProjectOverride={showProjectOverride}
         projectOverrideValue={
@@ -1341,6 +1395,9 @@ function ProviderInstanceRow({
   canWriteSettings,
   liveProvider,
   usesOntoScienceCredentials,
+  canChooseOntoScienceCredentials,
+  updatingOntoScienceMode,
+  onOntoScienceCredentialModeChange,
   isUpdateDispatching,
   showProjectOverride,
   projectOverrideValue,
@@ -1362,6 +1419,9 @@ function ProviderInstanceRow({
   readonly canWriteSettings: boolean;
   readonly liveProvider: ServerProvider | undefined;
   readonly usesOntoScienceCredentials: boolean;
+  readonly canChooseOntoScienceCredentials: boolean;
+  readonly updatingOntoScienceMode: boolean;
+  readonly onOntoScienceCredentialModeChange: ((enabled: boolean) => Promise<void>) | undefined;
   readonly isUpdateDispatching: boolean;
   readonly showProjectOverride: boolean;
   readonly projectOverrideValue: boolean | undefined;
@@ -1442,78 +1502,98 @@ function ProviderInstanceRow({
       }
       canWriteSettings={canWriteSettings}
       setup={
-        mode === "editor" && usesOntoScienceCredentials ? (
-          <SettingsRow title={gt`Account`} description="OntoScience" />
-        ) : mode === "editor" && driver === "antigravity" ? (
-          <ProviderSetupSection
-            environmentId={environmentId}
-            environmentLabel={environmentLabel}
-            instanceId={instanceId}
-            provider={liveProvider}
-            binaryPath={configuredBinaryPath(instance.config)}
-            authMethod={readAntigravityAuthMethod(instance.config)}
-            enabled={resolveProviderInstanceEnabled(instance)}
-            readOnly={readOnly}
-            onEnable={() => actions.enableInstance(instanceId, { ...instance, enabled: true })}
-            displayName={driverOption?.label ?? "Antigravity"}
-            managedRuntime
-          />
-        ) : mode === "editor" && codexSetupMode === "managed" ? (
-          <CodexSetupSection
-            environmentId={environmentId}
-            instanceId={instanceId}
-            provider={liveProvider}
-            mode={codexSetupMode}
-            enabled={resolveProviderInstanceEnabled(instance)}
-            readOnly={readOnly}
-            onModeChange={(setupMode) =>
-              actions.enableInstance(instanceId, {
-                ...instance,
-                enabled: true,
-                config: {
-                  ...(instance.config !== null && typeof instance.config === "object"
-                    ? instance.config
-                    : {}),
+        <>
+          {mode === "editor" && canChooseOntoScienceCredentials ? (
+            <SettingsRow
+              title={gt`Use OntoScience channel`}
+              description={gt`Use OntoScience models and account credentials for this provider.`}
+              control={
+                <Switch
+                  checked={usesOntoScienceCredentials}
+                  disabled={readOnly || updatingOntoScienceMode}
+                  onCheckedChange={(enabled) => {
+                    if (onOntoScienceCredentialModeChange) {
+                      void onOntoScienceCredentialModeChange(enabled);
+                    }
+                  }}
+                  aria-label={gt`Use OntoScience channel for ${{ provider: providerClients.get(driver)?.label ?? String(driver) }}`}
+                />
+              }
+            />
+          ) : null}
+          {mode === "editor" && usesOntoScienceCredentials ? (
+            <SettingsRow title={gt`Account`} description="OntoScience" />
+          ) : mode === "editor" && driver === "antigravity" ? (
+            <ProviderSetupSection
+              environmentId={environmentId}
+              environmentLabel={environmentLabel}
+              instanceId={instanceId}
+              provider={liveProvider}
+              binaryPath={configuredBinaryPath(instance.config)}
+              authMethod={readAntigravityAuthMethod(instance.config)}
+              enabled={resolveProviderInstanceEnabled(instance)}
+              readOnly={readOnly}
+              onEnable={() => actions.enableInstance(instanceId, { ...instance, enabled: true })}
+              displayName={driverOption?.label ?? "Antigravity"}
+              managedRuntime
+            />
+          ) : mode === "editor" && codexSetupMode === "managed" ? (
+            <CodexSetupSection
+              environmentId={environmentId}
+              instanceId={instanceId}
+              provider={liveProvider}
+              mode={codexSetupMode}
+              enabled={resolveProviderInstanceEnabled(instance)}
+              readOnly={readOnly}
+              onModeChange={(setupMode) =>
+                actions.enableInstance(instanceId, {
+                  ...instance,
                   enabled: true,
-                  setupMode,
-                },
-              })
-            }
-          />
-        ) : mode === "editor" && !readOnly && liveProvider?.setup?.canInstall ? (
-          // The server offers install only for the default command, so no binary path is custom here.
-          <ProviderSetupSection
-            environmentId={environmentId}
-            environmentLabel={environmentLabel}
-            instanceId={instanceId}
-            provider={liveProvider}
-            enabled={resolveProviderInstanceEnabled(instance)}
-            readOnly={readOnly}
-            onEnable={() => actions.enableInstance(instanceId, { ...instance, enabled: true })}
-            displayName={driverOption?.label ?? liveProvider.displayName ?? String(driver)}
-          />
-        ) : mode === "editor" &&
-          !readOnly &&
-          liveProvider &&
-          (liveProvider.setup?.canAuthenticate ||
-            (liveProvider.driver === "acpRegistry" && liveProvider.installed)) ? (
-          <ProviderAuthenticationSection
-            key={`${environmentId}:${instanceId}`}
-            environmentId={environmentId}
-            environmentLabel={environmentLabel}
-            instanceId={instanceId}
-            provider={liveProvider}
-            readOnly={readOnly}
-          />
-        ) : mode === "editor" &&
-          !readOnly &&
-          driver === "cursor" &&
-          liveProvider?.setup?.canAuthenticate === false ? (
-          <SettingsRow
-            title={gt`Grok Build account`}
-            description={gt`Using CURSOR_API_KEY. Remove it from this provider's environment to use browser sign-in.`}
-          />
-        ) : null
+                  config: {
+                    ...(instance.config !== null && typeof instance.config === "object"
+                      ? instance.config
+                      : {}),
+                    enabled: true,
+                    setupMode,
+                  },
+                })
+              }
+            />
+          ) : mode === "editor" && !readOnly && liveProvider?.setup?.canInstall ? (
+            // The server offers install only for the default command, so no binary path is custom here.
+            <ProviderSetupSection
+              environmentId={environmentId}
+              environmentLabel={environmentLabel}
+              instanceId={instanceId}
+              provider={liveProvider}
+              enabled={resolveProviderInstanceEnabled(instance)}
+              readOnly={readOnly}
+              onEnable={() => actions.enableInstance(instanceId, { ...instance, enabled: true })}
+              displayName={driverOption?.label ?? liveProvider.displayName ?? String(driver)}
+            />
+          ) : mode === "editor" &&
+            !readOnly &&
+            liveProvider &&
+            (liveProvider.setup?.canAuthenticate ||
+              (liveProvider.driver === "acpRegistry" && liveProvider.installed)) ? (
+            <ProviderAuthenticationSection
+              key={`${environmentId}:${instanceId}`}
+              environmentId={environmentId}
+              environmentLabel={environmentLabel}
+              instanceId={instanceId}
+              provider={liveProvider}
+              readOnly={readOnly}
+            />
+          ) : mode === "editor" &&
+            !readOnly &&
+            driver === "cursor" &&
+            liveProvider?.setup?.canAuthenticate === false ? (
+            <SettingsRow
+              title={gt`Grok Build account`}
+              description={gt`Using CURSOR_API_KEY. Remove it from this provider's environment to use browser sign-in.`}
+            />
+          ) : null}
+        </>
       }
       onUpdate={(next) => actions.updateInstance(instanceId, instance, next)}
       onDelete={

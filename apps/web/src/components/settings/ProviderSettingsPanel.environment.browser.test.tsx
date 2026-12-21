@@ -27,7 +27,7 @@ const state = vi.hoisted(() => ({
   readEnvironmentIds: [] as string[],
   updateEnvironmentIds: [] as string[],
   mutationEnvironmentIds: [] as string[],
-  useOntoScienceCredentials: false,
+  useOntoScienceCredentials: { codex: false, claude: false },
   refresh: vi.fn(),
   updateProvider: vi.fn(),
   uninstall: vi.fn(),
@@ -136,7 +136,14 @@ vi.mock(import("../../state/entities"), async (original) => ({
 vi.mock(import("../../workbenchHost"), async (original) => ({
   ...(await original()),
   readWorkbenchHost: (() => ({
-    isOntoScienceProviderForCodexClaudeEnabled: () => state.useOntoScienceCredentials,
+    isOntoScienceProviderForCodexEnabled: () => state.useOntoScienceCredentials.codex,
+    isOntoScienceProviderForClaudeEnabled: () => state.useOntoScienceCredentials.claude,
+    setOntoScienceProviderForCodexEnabled: async (enabled: boolean) => {
+      state.useOntoScienceCredentials.codex = enabled;
+    },
+    setOntoScienceProviderForClaudeEnabled: async (enabled: boolean) => {
+      state.useOntoScienceCredentials.claude = enabled;
+    },
   })) as never,
 }));
 vi.mock(import("./settingsLayout"), async (original) => ({
@@ -237,7 +244,7 @@ async function setup() {
   await page.viewport(1280, 900);
   state.settings = DEFAULT_UNIFIED_SETTINGS;
   state.canManageProviders = true;
-  state.useOntoScienceCredentials = false;
+  state.useOntoScienceCredentials = { codex: false, claude: false };
   state.canWriteSettings = true;
   state.searchTargetId = null;
   state.providerAuth = null;
@@ -295,7 +302,7 @@ describe("EnvironmentProviderSettings routing", () => {
 
   it("uses OntoScience credentials without showing local Claude sign-in in managed mode", async () => {
     await setup();
-    state.useOntoScienceCredentials = true;
+    state.useOntoScienceCredentials.claude = true;
     const localClaude = {
       ...provider(),
       instanceId: ProviderInstanceId.make("claudeAgent"),
@@ -320,7 +327,39 @@ describe("EnvironmentProviderSettings routing", () => {
     await expect
       .element(page.getByRole("button", { name: /Retry sign-in/ }))
       .not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("heading", { name: "Use OntoScience channel", exact: true }))
+      .toBeVisible();
     await expect.element(page.getByRole("heading", { name: "Account", exact: true })).toBeVisible();
+  });
+
+  it("changes the Codex OntoScience credential mode independently from Claude", async () => {
+    await setup();
+    await setProviders([provider()]);
+    await using _screen = await render(panel({ targetInstanceId: codexId }));
+    const toggle = page.getByRole("switch", { name: "Use OntoScience channel for Codex" });
+    await expect.element(toggle).toBeVisible();
+    await expect.element(toggle).not.toBeChecked();
+    await userEvent.click(toggle);
+    await expect.element(toggle).toBeChecked();
+    expect(state.useOntoScienceCredentials).toEqual({ codex: true, claude: false });
+  });
+
+  it("changes the Claude OntoScience credential mode independently from Codex", async () => {
+    await setup();
+    const localClaude = {
+      ...provider(),
+      instanceId: ProviderInstanceId.make("claudeAgent"),
+      driver: ProviderDriverKind.make("claudeAgent"),
+      displayName: "Claude",
+    };
+    await setProviders([provider(), localClaude]);
+    await using _screen = await render(panel({ targetInstanceId: localClaude.instanceId }));
+    const toggle = page.getByRole("switch", { name: "Use OntoScience channel for Claude" });
+    await expect.element(toggle).not.toBeChecked();
+    await userEvent.click(toggle);
+    await expect.element(toggle).toBeChecked();
+    expect(state.useOntoScienceCredentials).toEqual({ codex: false, claude: true });
   });
 
   it("reports local Claude authentication when OntoScience credential mode is off", async () => {

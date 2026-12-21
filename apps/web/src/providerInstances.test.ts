@@ -117,7 +117,7 @@ it("keeps OntoScience separate from Codex and Claude model groups", () => {
   expect(entries[2]?.models.map((entry) => entry.slug)).toEqual(["builtin-model"]);
 });
 
-it("keeps all local provider models when no hosted source is active", () => {
+it("preserves custom instance identity and its models when no hosted source is active", () => {
   const entries = deriveProviderInstanceEntries([
     provider({
       provider: ProviderDriverKind.make("codex"),
@@ -143,10 +143,16 @@ it("keeps all local provider models when no hosted source is active", () => {
 
   expect(entries.map((entry) => entry.instanceId)).toEqual([
     ProviderInstanceId.make("codex"),
+    ProviderInstanceId.make("codexPersonal"),
     ProviderInstanceId.make("claudeAgent"),
+    ProviderInstanceId.make("claudePersonal"),
   ]);
-  expect(entries[0]?.models.map((entry) => entry.slug)).toEqual(["codex-work", "codex-personal"]);
-  expect(entries[1]?.models.map((entry) => entry.slug)).toEqual(["claude-work", "claude-personal"]);
+  expect(entries.map((entry) => entry.models.map((item) => item.slug))).toEqual([
+    ["codex-work"],
+    ["codex-personal"],
+    ["claude-work"],
+    ["claude-personal"],
+  ]);
 });
 
 it("routes managed Claude to the broker even when native Claude is ready", () => {

@@ -192,6 +192,7 @@ function getAppModelOptions(
     options.push({
       slug: entry.slug,
       name: entry.name,
+      ...(entry.details ? { details: entry.details } : {}),
       isCustom: true,
       ...(shortName ? { shortName } : {}),
     });
@@ -235,6 +236,7 @@ export function getAppModelOptionsForInstance(
     options.push({
       slug: custom.slug,
       name: custom.name,
+      ...(custom.details ? { details: custom.details } : {}),
       isCustom: true,
       ...(shortName ? { shortName } : {}),
     });
