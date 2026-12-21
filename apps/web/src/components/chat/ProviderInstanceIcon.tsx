@@ -19,6 +19,7 @@ import {
 } from "../Icons";
 
 import { cn } from "~/lib/utils";
+import { readWorkbenchHost } from "../../workbenchHost";
 import { providerClients } from "../settings/providerDriverMeta";
 import { ProviderPackageIcon } from "./ProviderPackageIcon";
 import {
@@ -112,6 +113,9 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
         "--provider-accent-foreground": providerAccentForegroundColor(accentColor),
       } as CSSProperties)
     : undefined;
+  const iconUrl =
+    props.iconUrl ??
+    (props.driverKind === "ontoscience" ? readWorkbenchHost()?.branding?.markUrl : undefined);
   const badgeContent = props.badgeContent ?? "initials";
   const iconClassName = cn(props.size === "compact" && "size-3.5", props.iconClassName);
   const isAcpRegistry = props.driverKind === "acpRegistry";
@@ -135,8 +139,8 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
       style={accentStyle}
       data-provider-accent-color={accentColor}
     >
-      {props.iconUrl ? (
-        <img className={cn("size-5 shrink-0", iconClassName)} src={props.iconUrl} alt="" />
+      {iconUrl ? (
+        <img className={cn("size-5 shrink-0", iconClassName)} src={iconUrl} alt="" />
       ) : isAcpRegistry ? (
         <AcpRegistryAgentIcon
           className={cn("size-5 rounded-none bg-transparent", iconClassName)}

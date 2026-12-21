@@ -55,6 +55,8 @@ export interface ComposerHostState {
 }
 
 export interface WorkbenchHostOptions {
+  /** Read the host's current credential-source mode when rendering provider settings. */
+  readonly isOntoScienceProviderForCodexClaudeEnabled?: () => boolean;
   readonly onComposerToolsChange?: (container: HTMLElement, state: ComposerHostState) => void;
   readonly onComposerToolsUnmount?: (container: HTMLElement) => void;
   readonly conversation?: ConversationHost;

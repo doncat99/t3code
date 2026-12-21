@@ -27,6 +27,7 @@ const state = vi.hoisted(() => ({
   readEnvironmentIds: [] as string[],
   updateEnvironmentIds: [] as string[],
   mutationEnvironmentIds: [] as string[],
+  useOntoScienceCredentials: false,
   refresh: vi.fn(),
   updateProvider: vi.fn(),
   uninstall: vi.fn(),
@@ -132,6 +133,12 @@ vi.mock(import("../../state/entities"), async (original) => ({
   ...(await original()),
   useProjects: (() => []) as never,
 }));
+vi.mock(import("../../workbenchHost"), async (original) => ({
+  ...(await original()),
+  readWorkbenchHost: (() => ({
+    isOntoScienceProviderForCodexClaudeEnabled: () => state.useOntoScienceCredentials,
+  })) as never,
+}));
 vi.mock(import("./settingsLayout"), async (original) => ({
   ...(await original()),
   useSettingsSearchTargetId: () => state.searchTargetId,
@@ -230,6 +237,7 @@ async function setup() {
   await page.viewport(1280, 900);
   state.settings = DEFAULT_UNIFIED_SETTINGS;
   state.canManageProviders = true;
+  state.useOntoScienceCredentials = false;
   state.canWriteSettings = true;
   state.searchTargetId = null;
   state.providerAuth = null;
@@ -262,6 +270,11 @@ describe("EnvironmentProviderSettings routing", () => {
         driver: ProviderDriverKind.make("claudeAgent"),
         displayName: "Hosted Claude",
       },
+      {
+        instanceId: ProviderInstanceId.make("hostOntoScience"),
+        driver: ProviderDriverKind.make("ontoscience"),
+        displayName: "OntoScience",
+      },
     ];
     state.settings = {
       ...DEFAULT_UNIFIED_SETTINGS,
@@ -276,7 +289,54 @@ describe("EnvironmentProviderSettings routing", () => {
     await using _screen = await render(panel());
     await expect.element(page.getByText("Hosted Codex", { exact: true })).not.toBeInTheDocument();
     await expect.element(page.getByText("Hosted Claude", { exact: true })).not.toBeInTheDocument();
+    await expect.element(page.getByText("OntoScience", { exact: true })).not.toBeInTheDocument();
     await expect.element(page.getByRole("button", { name: /Claude/ }).first()).toBeVisible();
+  });
+
+  it("uses OntoScience credentials without showing local Claude sign-in in managed mode", async () => {
+    await setup();
+    state.useOntoScienceCredentials = true;
+    const localClaude = {
+      ...provider(),
+      instanceId: ProviderInstanceId.make("claudeAgent"),
+      driver: ProviderDriverKind.make("claudeAgent"),
+      status: "warning" as const,
+      auth: { status: "unauthenticated" as const },
+      displayName: "Claude",
+    };
+    await setProviders([
+      provider(),
+      localClaude,
+      {
+        ...localClaude,
+        instanceId: ProviderInstanceId.make("hostClaude"),
+        status: "ready",
+        auth: { status: "authenticated", label: "OntoScience" },
+      },
+    ]);
+    await using _screen = await render(panel());
+    await userEvent.click(page.getByRole("button", { name: /Claude/ }).first());
+    await expect.element(page.getByText(/Authenticated · OntoScience/).first()).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: /Retry sign-in/ }))
+      .not.toBeInTheDocument();
+    await expect.element(page.getByRole("heading", { name: "Account", exact: true })).toBeVisible();
+  });
+
+  it("reports local Claude authentication when OntoScience credential mode is off", async () => {
+    await setup();
+    const localClaude = {
+      ...provider(),
+      instanceId: ProviderInstanceId.make("claudeAgent"),
+      driver: ProviderDriverKind.make("claudeAgent"),
+      status: "warning" as const,
+      auth: { status: "unauthenticated" as const },
+      displayName: "Claude",
+    };
+    await setProviders([provider(), localClaude]);
+    await using _screen = await render(panel());
+    await userEvent.click(page.getByRole("button", { name: /Claude/ }).first());
+    await expect.element(page.getByText(/Not authenticated/).first()).toBeVisible();
   });
 
   it("does not substitute another account when the requested instance was removed", async () => {

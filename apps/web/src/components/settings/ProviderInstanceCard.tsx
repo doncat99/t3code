@@ -767,6 +767,7 @@ interface ProviderInstanceCardProps {
   readonly instance: ProviderInstanceConfig;
   readonly driverOption: ProviderClientDefinition | undefined;
   readonly liveProvider: ServerProvider | undefined;
+  readonly usesOntoScienceCredentials?: boolean;
   readonly mode: "list" | "editor";
   readonly selected?: boolean | undefined;
   readonly onSelect?: (() => void) | undefined;
@@ -841,6 +842,7 @@ export function ProviderInstanceCard({
   instance,
   driverOption,
   liveProvider,
+  usesOntoScienceCredentials = false,
   mode,
   selected = false,
   onSelect,
@@ -928,7 +930,7 @@ export function ProviderInstanceCard({
     : versionAdvisory?.targetVersion
       ? onInstallRecommended
       : onRunUpdate;
-  const urlAuthAction = liveProvider?.auth.action;
+  const urlAuthAction = usesOntoScienceCredentials ? undefined : liveProvider?.auth.action;
   const displayName =
     instance.displayName?.trim() || driverOption?.label || String(instance.driver);
   const accentColor = normalizeProviderAccentColor(instance.accentColor);

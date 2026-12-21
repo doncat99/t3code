@@ -22,6 +22,7 @@ import {
   defaultInstanceIdForDriver,
   HOSTED_DEFAULT_INSTANCE_ID,
   HOSTED_CLAUDE_INSTANCE_ID,
+  HOSTED_ONTOSCIENCE_INSTANCE_ID,
   type EnvironmentId,
   type AcpRegistryUrlAuthAction,
   PROVIDER_DISPLAY_NAMES,
@@ -105,6 +106,7 @@ import { useManagedPolicy } from "~/state/managedPolicy";
 import { ExpandableText } from "./ExpandableText";
 import { IntervalSecondsField } from "./IntervalSecondsField";
 import { ProviderInstanceCard } from "./ProviderInstanceCard";
+import { readWorkbenchHost } from "../../workbenchHost";
 import { useSecretSources } from "./SecretSourceInput";
 import { TextGeneratorsSettings } from "./TextGeneratorsSettings";
 import { UsageProviderSettings } from "./UsageProviderSettings";
@@ -177,10 +179,12 @@ function providerConfigString(config: unknown, key: string): string | null {
   return typeof value === "string" && value.trim().length > 0 ? value.trim() : null;
 }
 
-const PROVIDER_SETTINGS = providerClients.definitions.map((definition) => ({
-  provider: definition.driverKind,
-  hasDefaultInstance: definition.hasDefaultInstance !== false,
-}));
+const PROVIDER_SETTINGS = providerClients.definitions
+  .map((definition) => ({
+    provider: definition.driverKind,
+    hasDefaultInstance: definition.hasDefaultInstance !== false,
+  }))
+  .filter((definition) => definition.provider !== ProviderDriverKind.make("ontoscience"));
 
 function configuredBinaryPath(config: unknown): string {
   if (config === null || typeof config !== "object" || !("binaryPath" in config)) return "";
@@ -760,8 +764,14 @@ export function EnvironmentProviderSettings({
     Array<[ProviderInstanceId, ProviderInstanceConfig]>
   >();
   for (const [rawId, instance] of Object.entries(settings.providerInstances ?? {})) {
-    if (rawId === HOSTED_DEFAULT_INSTANCE_ID || rawId === HOSTED_CLAUDE_INSTANCE_ID) continue;
+    if (
+      rawId === HOSTED_DEFAULT_INSTANCE_ID ||
+      rawId === HOSTED_CLAUDE_INSTANCE_ID ||
+      rawId === HOSTED_ONTOSCIENCE_INSTANCE_ID
+    )
+      continue;
     const driver = instance.driver;
+    if (driver === "ontoscience") continue;
     const list = instancesByDriver.get(driver) ?? [];
     list.push([rawId as ProviderInstanceId, instance]);
     instancesByDriver.set(driver, list);
@@ -998,9 +1008,15 @@ export function EnvironmentProviderSettings({
   const favorites = settings.favorites.length > 0 ? settings.favorites : NO_FAVORITES;
 
   const representativeProjectId = projectIds[0];
+  const ontoscienceCredentialMode =
+    readWorkbenchHost()?.isOntoScienceProviderForCodexClaudeEnabled?.() === true;
   const renderProviderInstance = (row: InstanceRow, mode: "list" | "editor") => {
     const showProjectOverride =
       representativeProjectId !== undefined && supportsProjectProviderOverrides;
+    const usesOntoScienceCredentials =
+      row.isDefault &&
+      (row.driver === "codex" || row.driver === "claudeAgent") &&
+      ontoscienceCredentialMode;
     return (
       <ProviderInstanceRow
         key={row.instanceId}
@@ -1015,7 +1031,16 @@ export function EnvironmentProviderSettings({
         selected={mode === "list" && selectedRow?.instanceId === row.instanceId}
         readOnly={readOnly}
         canWriteSettings={canWriteSettings}
-        liveProvider={serverProviders.find((candidate) => candidate.instanceId === row.instanceId)}
+        liveProvider={serverProviders.find(
+          (candidate) =>
+            candidate.instanceId ===
+            (usesOntoScienceCredentials
+              ? row.driver === "codex"
+                ? HOSTED_DEFAULT_INSTANCE_ID
+                : HOSTED_CLAUDE_INSTANCE_ID
+              : row.instanceId),
+        )}
+        usesOntoScienceCredentials={usesOntoScienceCredentials}
         isUpdateDispatching={updatingProviderInstanceIds.has(row.instanceId)}
         showProjectOverride={showProjectOverride}
         projectOverrideValue={
@@ -1315,6 +1340,7 @@ function ProviderInstanceRow({
   readOnly,
   canWriteSettings,
   liveProvider,
+  usesOntoScienceCredentials,
   isUpdateDispatching,
   showProjectOverride,
   projectOverrideValue,
@@ -1335,6 +1361,7 @@ function ProviderInstanceRow({
   readonly readOnly: boolean;
   readonly canWriteSettings: boolean;
   readonly liveProvider: ServerProvider | undefined;
+  readonly usesOntoScienceCredentials: boolean;
   readonly isUpdateDispatching: boolean;
   readonly showProjectOverride: boolean;
   readonly projectOverrideValue: boolean | undefined;
@@ -1376,7 +1403,8 @@ function ProviderInstanceRow({
         onReset: () => actions.writeProjectOverride(instanceId, undefined),
       }
     : undefined;
-  const codexSetupMode = driver === "codex" ? readCodexSetupMode(instance.config) : null;
+  const codexSetupMode =
+    driver === "codex" && !usesOntoScienceCredentials ? readCodexSetupMode(instance.config) : null;
   const recommendedVersion = liveProvider?.compatibilityAdvisory?.recommendedVersion;
   const canInstallRecommended =
     !readOnly &&
@@ -1398,6 +1426,7 @@ function ProviderInstanceRow({
       instance={instance}
       driverOption={driverOption}
       liveProvider={liveProvider}
+      usesOntoScienceCredentials={usesOntoScienceCredentials}
       mode={mode}
       selected={selected}
       onSelect={mode === "list" ? () => actions.selectInstance(instanceId) : undefined}
@@ -1413,7 +1442,9 @@ function ProviderInstanceRow({
       }
       canWriteSettings={canWriteSettings}
       setup={
-        mode === "editor" && driver === "antigravity" ? (
+        mode === "editor" && usesOntoScienceCredentials ? (
+          <SettingsRow title={gt`Account`} description="OntoScience" />
+        ) : mode === "editor" && driver === "antigravity" ? (
           <ProviderSetupSection
             environmentId={environmentId}
             environmentLabel={environmentLabel}

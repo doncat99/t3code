@@ -68,6 +68,7 @@ function HostedPicker({
   withPricing?: boolean;
 }) {
   const hostDefaultId = ProviderInstanceId.make("hostDefault");
+  const hostOntoScienceId = ProviderInstanceId.make("hostOntoScience");
   const entries = deriveProviderInstanceEntries([
     {
       instanceId,
@@ -97,18 +98,32 @@ function HostedPicker({
       slashCommands: [],
       skills: [],
     },
+    {
+      instanceId: hostOntoScienceId,
+      driver: ProviderDriverKind.make("ontoscience"),
+      displayName: "OntoScience",
+      enabled: true,
+      installed: true,
+      version: null,
+      status: "ready",
+      auth: { status: "authenticated" },
+      checkedAt: "2026-01-01T00:00:00.000Z",
+      models: [],
+      slashCommands: [],
+      skills: [],
+    },
   ]);
   return (
     <ProviderModelPicker
       environmentId={null}
-      activeInstanceId={instanceId}
+      activeInstanceId={hostDefaultId}
       model="codex-model"
       lockedProvider={null}
       instanceEntries={entries}
       modelOptionsByInstance={
         new Map([
           [
-            instanceId,
+            hostDefaultId,
             [
               {
                 slug: "codex-model",
@@ -197,7 +212,7 @@ function HostedPicker({
               },
             ],
           ],
-          [hostDefaultId, [{ slug: "default-model", name: "Default model" }]],
+          [hostOntoScienceId, [{ slug: "default-model", name: "Default model" }]],
         ])
       }
       triggerAriaLabel="Choose hosted model"
@@ -346,8 +361,12 @@ it("opens the active provider catalog while keeping the host provider first", as
   expect(providers[0]?.querySelector("img")?.getAttribute("src")).toBe(
     "/branding/ontoscience-symbol.svg",
   );
+  expect(providers[1]?.getAttribute("data-model-picker-provider")).toBe("hostOntoScience");
+  expect(providers[1]?.querySelector("img")?.getAttribute("src")).toBe(
+    "/branding/ontoscience-symbol.svg",
+  );
 
-  await page.getByRole("button", { name: "Default", exact: true }).click();
+  await page.getByRole("button", { name: "OntoScience", exact: true }).click();
   await expect.element(page.getByRole("option", { name: /Default model/ })).toBeVisible();
   await expect
     .element(page.getByRole("button", { name: "Choose hosted model" }))

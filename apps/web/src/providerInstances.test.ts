@@ -47,14 +47,14 @@ it("keeps host-injected execution under one logical Codex or Claude picker entry
     provider({ provider: ProviderDriverKind.make("codex"), instanceId: "hostDefault" }),
   ]);
   expect(hostedDefault).toBeDefined();
-  expect(hostedDefault?.instanceId).toBe(ProviderInstanceId.make("codex"));
-  expect(isProviderInstancePickerVisible(hostedDefault!)).toBe(true);
+  expect(hostedDefault?.instanceId).toBe(ProviderInstanceId.make("hostDefault"));
+  expect(isProviderInstancePickerVisible(hostedDefault!)).toBe(false);
   expect(isProviderInstancePickerVisible(hostedDefault!, true)).toBe(true);
   const [hostedClaude] = deriveProviderInstanceEntries([
     provider({ provider: ProviderDriverKind.make("claudeAgent"), instanceId: "hostClaude" }),
   ]);
-  expect(hostedClaude?.instanceId).toBe(ProviderInstanceId.make("claudeAgent"));
-  expect(isProviderInstancePickerVisible(hostedClaude!)).toBe(true);
+  expect(hostedClaude?.instanceId).toBe(ProviderInstanceId.make("hostClaude"));
+  expect(isProviderInstancePickerVisible(hostedClaude!)).toBe(false);
   expect(isProviderInstancePickerVisible(hostedClaude!, true)).toBe(true);
   const [hostedOntoScience] = deriveProviderInstanceEntries([
     provider({ provider: ProviderDriverKind.make("ontoscience"), instanceId: "hostOntoScience" }),
@@ -107,8 +107,8 @@ it("keeps OntoScience separate from Codex and Claude model groups", () => {
   ]);
 
   expect(entries.map((entry) => entry.instanceId)).toEqual([
-    ProviderInstanceId.make("codex"),
-    ProviderInstanceId.make("claudeAgent"),
+    ProviderInstanceId.make("hostDefault"),
+    ProviderInstanceId.make("hostClaude"),
     ProviderInstanceId.make("hostOntoScience"),
   ]);
   expect(entries.map((entry) => entry.displayName)).toEqual(["Codex", "Claude", "OntoScience"]);
@@ -117,7 +117,7 @@ it("keeps OntoScience separate from Codex and Claude model groups", () => {
   expect(entries[2]?.models.map((entry) => entry.slug)).toEqual(["builtin-model"]);
 });
 
-it("presents all Codex and Claude instances as one logical provider each", () => {
+it("keeps all local provider models when no hosted source is active", () => {
   const entries = deriveProviderInstanceEntries([
     provider({
       provider: ProviderDriverKind.make("codex"),
@@ -147,6 +147,62 @@ it("presents all Codex and Claude instances as one logical provider each", () =>
   ]);
   expect(entries[0]?.models.map((entry) => entry.slug)).toEqual(["codex-work", "codex-personal"]);
   expect(entries[1]?.models.map((entry) => entry.slug)).toEqual(["claude-work", "claude-personal"]);
+});
+
+it("routes managed Claude to the broker even when native Claude is ready", () => {
+  const entries = deriveProviderInstanceEntries([
+    provider({
+      provider: ProviderDriverKind.make("claudeAgent"),
+      instanceId: "claudeAgent",
+      models: [model("local-model")],
+    }),
+    provider({
+      provider: ProviderDriverKind.make("claudeAgent"),
+      instanceId: "hostClaude",
+      models: [model("managed-model")],
+    }),
+  ]);
+  expect(entries).toHaveLength(1);
+  expect(entries[0]?.instanceId).toBe(ProviderInstanceId.make("hostClaude"));
+  expect(entries[0]?.snapshot.instanceId).toBe(ProviderInstanceId.make("hostClaude"));
+  expect(entries[0]?.models.map((item) => item.slug)).toEqual(["managed-model"]);
+});
+
+it("uses local authentication and models when the managed source is disabled", () => {
+  const entries = deriveProviderInstanceEntries([
+    provider({
+      provider: ProviderDriverKind.make("claudeAgent"),
+      instanceId: "hostClaude",
+      enabled: false,
+      models: [model("managed-model")],
+    }),
+    provider({
+      provider: ProviderDriverKind.make("claudeAgent"),
+      instanceId: "claudeAgent",
+      models: [model("local-model")],
+    }),
+  ]);
+  expect(entries[0]?.instanceId).toBe(ProviderInstanceId.make("claudeAgent"));
+  expect(entries[0]?.models.map((item) => item.slug)).toEqual(["local-model"]);
+});
+
+it("keeps a failed managed source visible without changing credential sources", () => {
+  const entries = deriveProviderInstanceEntries([
+    provider({
+      provider: ProviderDriverKind.make("claudeAgent"),
+      instanceId: "claudeAgent",
+      models: [model("local-model")],
+    }),
+    provider({
+      provider: ProviderDriverKind.make("claudeAgent"),
+      instanceId: "hostClaude",
+      status: "error",
+      models: [],
+    }),
+  ]);
+  expect(entries[0]?.instanceId).toBe(ProviderInstanceId.make("hostClaude"));
+  expect(entries[0]?.status).toBe("error");
+  expect(entries[0]?.models).toEqual([]);
 });
 
 const model = (slug: string, isCustom = false, isDefault = false) => ({
