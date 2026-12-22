@@ -1,4 +1,10 @@
-import type { ModelSelection, ServerProvider } from "@t3tools/contracts";
+import {
+  HOSTED_CLAUDE_INSTANCE_ID,
+  HOSTED_DEFAULT_INSTANCE_ID,
+  HOSTED_ONTOSCIENCE_INSTANCE_ID,
+  type ModelSelection,
+  type ServerProvider,
+} from "@t3tools/contracts";
 
 import type { EnvironmentThreadShell } from "./models.ts";
 
@@ -13,6 +19,13 @@ export function resolveUnstartedThreadModelSelection(
   resolveDefault: () => ModelSelection | null,
 ): ModelSelection {
   const selection = thread.modelSelection;
+  // A hosted selection binds the account and credential source even before its first turn.
+  if (
+    selection.instanceId === HOSTED_DEFAULT_INSTANCE_ID ||
+    selection.instanceId === HOSTED_CLAUDE_INSTANCE_ID ||
+    selection.instanceId === HOSTED_ONTOSCIENCE_INSTANCE_ID
+  )
+    return selection;
   if (thread.latestRun !== null || thread.itemCount > 0 || thread.runtime) return selection;
   const provider = providers.find((entry) => entry.instanceId === selection.instanceId);
   const unusable =

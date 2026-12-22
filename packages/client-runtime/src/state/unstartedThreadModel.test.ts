@@ -19,6 +19,23 @@ function codexProvider(fields: Partial<ServerProvider>): ServerProvider {
 }
 
 describe("resolveUnstartedThreadModelSelection", () => {
+  it("preserves an unavailable hosted selection before the first turn", () => {
+    for (const instance of ["hostDefault", "hostClaude", "hostOntoScience"]) {
+      const selection = { ...codex, instanceId: ProviderInstanceId.make(instance) };
+      const disabled = codexProvider({
+        instanceId: selection.instanceId,
+        enabled: false,
+        status: "disabled",
+      });
+      expect(
+        resolveUnstartedThreadModelSelection(
+          { ...unstarted, modelSelection: selection },
+          [disabled],
+          () => claude,
+        ),
+      ).toBe(selection);
+    }
+  });
   it("replaces an unstarted thread's seed whose agent is not installed", () => {
     expect(resolveUnstartedThreadModelSelection(unstarted, [codexProvider({})], () => claude)).toBe(
       claude,

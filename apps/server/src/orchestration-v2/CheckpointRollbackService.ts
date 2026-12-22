@@ -1,6 +1,9 @@
 import {
   CheckpointId,
   CheckpointScopeId,
+  HOSTED_CLAUDE_INSTANCE_ID,
+  HOSTED_DEFAULT_INSTANCE_ID,
+  HOSTED_ONTOSCIENCE_INSTANCE_ID,
   type CommandId,
   isIntermediateCheckpointBaseline,
   latestProviderTurnForAttempt,
@@ -456,6 +459,29 @@ export const layer: Layer.Layer<
               initialProviderItemIdentityVersion: providerThread.nativeMetadata.itemIdentityVersion,
             }),
       });
+      if (
+        modelSelection.instanceId === HOSTED_DEFAULT_INSTANCE_ID ||
+        modelSelection.instanceId === HOSTED_CLAUDE_INSTANCE_ID ||
+        modelSelection.instanceId === HOSTED_ONTOSCIENCE_INSTANCE_ID
+      ) {
+        // A history-only session carries no attempt credential. Close it before the next
+        // turn acquires its own scoped credential and opens the same logical session.
+        yield* Effect.addFinalizer(() =>
+          sessions
+            .release({
+              providerSessionId: session.providerSessionId,
+              reason: "manual_shutdown",
+            })
+            .pipe(
+              Effect.catchCause((cause) =>
+                Effect.logWarning("History maintenance session cleanup failed", {
+                  providerSessionId: session.providerSessionId,
+                  cause,
+                }),
+              ),
+            ),
+        );
+      }
       if (setAside !== undefined) {
         const { aside } = setAside;
         const recreated = setAside.worktreePath;
