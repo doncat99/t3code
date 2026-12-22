@@ -698,11 +698,11 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       isProviderInstancePickerVisible(entry, readWorkbenchHost() !== undefined),
     );
     if (readWorkbenchHost()) {
-      const hostDefaultIndex = enabledEntries.findIndex(
-        (entry) => entry.instanceId === "hostDefault",
+      const hostOntoScienceIndex = enabledEntries.findIndex(
+        (entry) => entry.instanceId === "hostOntoScience",
       );
-      if (hostDefaultIndex > 0) {
-        enabledEntries.unshift(...enabledEntries.splice(hostDefaultIndex, 1));
+      if (hostOntoScienceIndex > 0) {
+        enabledEntries.unshift(...enabledEntries.splice(hostOntoScienceIndex, 1));
       }
     }
     if (!isLocked) {

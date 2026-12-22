@@ -334,7 +334,7 @@ it("keeps composition keys out of model selection and dismissal", async () => {
   await expect.element(search).not.toBeInTheDocument();
 });
 
-it("opens the active provider catalog while keeping the host provider first", async () => {
+it("opens the active provider catalog with OntoScience first in the workbench", async () => {
   configureWorkbenchHost({
     httpBaseUrl: "http://127.0.0.1:13775",
     wsBaseUrl: "ws://127.0.0.1:13775",
@@ -357,12 +357,12 @@ it("opens the active provider catalog while keeping the host provider first", as
     "[data-model-picker-sidebar='true'] [data-model-picker-provider]",
   );
   expect(providers).toHaveLength(2);
-  expect(providers[0]?.getAttribute("data-model-picker-provider")).toBe("hostDefault");
-  expect(providers[0]?.querySelector("img")).toBeNull();
-  expect(providers[1]?.getAttribute("data-model-picker-provider")).toBe("hostOntoScience");
-  expect(providers[1]?.querySelector("img")?.getAttribute("src")).toBe(
+  expect(providers[0]?.getAttribute("data-model-picker-provider")).toBe("hostOntoScience");
+  expect(providers[0]?.querySelector("img")?.getAttribute("src")).toBe(
     "/branding/ontoscience-symbol.svg",
   );
+  expect(providers[1]?.getAttribute("data-model-picker-provider")).toBe("hostDefault");
+  expect(providers[1]?.querySelector("img")).toBeNull();
 
   await page.getByRole("button", { name: "OntoScience", exact: true }).click();
   await expect.element(page.getByRole("option", { name: /Default model/ })).toBeVisible();
