@@ -25,7 +25,11 @@ export interface ConversationHost {
       options: ReadonlyArray<{ id: string; value: string | boolean }>;
     };
   }): Promise<boolean>;
-  readContext(threadId: string, prompt?: string): Promise<string | null>;
+  readContext(
+    threadId: string,
+    prompt?: string,
+    scope?: { projectId: string; draft: boolean },
+  ): Promise<string | null>;
   subscribe(threadId: string, listener: (command: ConversationHostCommand) => void): () => void;
   onState(state: ConversationHostState): void;
   readMessageFeedback?(event: {

@@ -1207,7 +1207,10 @@ export function useComposerSend(input: ComposerSendInput) {
         }
         return;
       }
-      hostContext = await readConversationHostContext(threadIdForSend, messageTextForSend);
+      hostContext = await readConversationHostContext(threadIdForSend, messageTextForSend, {
+        projectId: activeProject.id,
+        draft: isLocalDraftThread,
+      });
     } catch (error) {
       sendInFlightRef.current = false;
       setThreadError(

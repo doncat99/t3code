@@ -21,8 +21,10 @@ export async function submitConversationHostTurn(
 export async function readConversationHostContext(
   threadId: string,
   prompt?: string,
+  scope?: { projectId: string; draft: boolean },
 ): Promise<string | null> {
-  const context = (await readWorkbenchHost()?.conversation?.readContext(threadId, prompt)) ?? null;
+  const context =
+    (await readWorkbenchHost()?.conversation?.readContext(threadId, prompt, scope)) ?? null;
   if (context !== null && (typeof context !== "string" || context.length > 131072))
     throw new Error("Business context is unavailable or exceeds its limit.");
   return context;
