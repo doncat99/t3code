@@ -59,6 +59,9 @@ export function startI18n(): void {
     window.addEventListener("languagechange", applyLanguageSetting);
   }
   applyLanguageSetting();
+  // The first GTProvider writes the document language. Seed its host locale
+  // before rendering so English cannot overwrite an in-flight host selection.
+  activateLocale(requestedLocale.catalogLocale);
 }
 
 /**
