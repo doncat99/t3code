@@ -18,6 +18,7 @@ import * as DateTime from "effect/DateTime";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as JsonSchema from "effect/JsonSchema";
@@ -28,6 +29,9 @@ import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter"
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
+import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
+import { ServerConfig } from "../../config.ts";
+import { resolveAttachmentPath } from "../../attachmentStore.ts";
 
 import { streamHostProviderChat, type HostProviderChatMessage } from "../HostProviderExecution.ts";
 
@@ -228,6 +232,8 @@ export const makeOntoScienceAdapterV2 = Effect.fn("makeOntoScienceAdapterV2")(fu
 }) {
   const ids = yield* IdAllocator.IdAllocatorV2;
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const serverConfig = yield* ServerConfig;
   yield* mcpSessions.showsApprovalRequests(input.instanceId);
   const protocolError = (detail: string, cause?: unknown) =>
     new ProviderAdapter.ProviderAdapterProtocolError({
@@ -385,27 +391,71 @@ export const makeOntoScienceAdapterV2 = Effect.fn("makeOntoScienceAdapterV2")(fu
             runOrdinal: turn.runOrdinal,
             fiber: undefined as Fiber.Fiber<void, never> | undefined,
           };
-          active = turnState;
+          let imageBytes = 0;
+          const toContent = Effect.fn("OntoScienceAdapterV2.toContent")(function* (message: {
+            readonly text: string;
+            readonly attachments: OrchestrationV2ConversationMessage["attachments"];
+          }) {
+            if (message.attachments.length === 0) return message.text;
+            const content: Exclude<HostProviderChatMessage["content"], string | null>[number][] = [
+              { type: "text", text: message.text },
+            ];
+            for (const attachment of message.attachments) {
+              if (attachment.type !== "image") {
+                return yield* protocolError("Attach document text through the host context.");
+              }
+              const attachmentPath = resolveAttachmentPath({
+                attachmentsDir: serverConfig.attachmentsDir,
+                attachment,
+              });
+              if (!attachmentPath) return yield* protocolError("Invalid image attachment.");
+              const bytes = yield* Effect.gen(function* () {
+                const file = yield* fileSystem.open(attachmentPath);
+                const remaining = 4 * 1024 * 1024 - imageBytes;
+                const size = Number((yield* file.stat).size);
+                if (size > remaining)
+                  return yield* protocolError("Images exceed the request size limit.");
+                const buffer = new Uint8Array(size + 1);
+                let length = 0;
+                while (length < buffer.length) {
+                  const read = yield* file.read(buffer.subarray(length));
+                  if (read === 0) break;
+                  length += read;
+                }
+                if (length > size) return yield* protocolError("Image changed while reading.");
+                imageBytes += length;
+                return buffer.subarray(0, length);
+              }).pipe(
+                Effect.scoped,
+                Effect.mapError((cause) => protocolError("Image attachment is unreadable.", cause)),
+              );
+              const mimeType = imageMimeTypeFromBytes(bytes);
+              if (!mimeType) return yield* protocolError("Unsupported image attachment.");
+              content.push({
+                type: "image_url",
+                image_url: {
+                  url: `data:${mimeType};base64,${Buffer.from(bytes).toString("base64")}`,
+                },
+              });
+            }
+            return content;
+          });
           const requestMessages: Array<HostProviderChatMessage> = [
             ...(turn.appContext ?? []).map((context) => ({
               role: "system" as const,
               content: context.text,
             })),
-            ...(turn.conversationHistory ?? []).map((message) => ({
-              role: message.role === "assistant" ? ("assistant" as const) : ("user" as const),
-              content: message.text,
-            })),
-            { role: "user", content: turn.message.text },
+            ...(yield* Effect.forEach(turn.conversationHistory ?? [], (message) =>
+              Effect.gen(function* () {
+                return {
+                  role: message.role === "assistant" ? ("assistant" as const) : ("user" as const),
+                  content: yield* toContent(message),
+                };
+              }),
+            )),
+            { role: "user", content: yield* toContent(turn.message) },
           ];
-          if (
-            turn.message.attachments.length > 0 ||
-            turn.conversationHistory?.some((message) => message.attachments.length > 0)
-          ) {
-            active = undefined;
-            return yield* protocolError(
-              "OntoScience HTTP chat currently accepts text. Attach document text through the host context.",
-            );
-          }
+          active = turnState;
           yield* emit({
             type: "provider_turn.updated",
             driver: DRIVER,

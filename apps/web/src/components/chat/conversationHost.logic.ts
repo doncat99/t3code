@@ -1,4 +1,3 @@
-import type { ConversationLayout } from "../../conversationLayout";
 import type { ChatMessage } from "../../types";
 import * as DateTime from "effect/DateTime";
 export type HostAssistantMessage = Pick<
@@ -27,8 +26,4 @@ export function completedHostAssistantMessages(
           ? message.updatedAt
           : DateTime.formatIso(message.updatedAt),
     }));
-}
-
-export function conversationHostThreadId(layout: ConversationLayout, threadId: string | undefined) {
-  return layout === "workbench" ? undefined : threadId;
 }

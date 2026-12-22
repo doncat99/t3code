@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { completedHostAssistantMessages, conversationHostThreadId } from "./conversationHost.logic";
+import { completedHostAssistantMessages } from "./conversationHost.logic";
 import type { ChatMessage } from "../../types";
 
 describe("native conversation host identity", () => {
@@ -28,10 +28,5 @@ describe("native conversation host identity", () => {
         { id: "active", status: "running" },
       ]),
     ).toEqual([message]);
-  });
-  it("binds conversation and compact layouts to their native thread", () => {
-    expect(conversationHostThreadId("conversation", "thread-a")).toBe("thread-a");
-    expect(conversationHostThreadId("compact", "thread-a")).toBe("thread-a");
-    expect(conversationHostThreadId("workbench", "thread-a")).toBeUndefined();
   });
 });

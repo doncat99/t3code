@@ -5,6 +5,7 @@ import {
   type ServerProvider,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
 import * as DateTime from "effect/DateTime";
 import * as Stream from "effect/Stream";
@@ -17,13 +18,17 @@ import {
 import { makeManualOnlyProviderMaintenanceCapabilities } from "@t3tools/provider-core/server/maintenanceResolver";
 import { fromRunner } from "@t3tools/provider-core/server/textGenerationOperations";
 import { makeOntoScienceAdapterV2 } from "../../orchestration-v2/Adapters/OntoScienceAdapterV2.ts";
+import * as ServerConfig from "../../config.ts";
 
 const DRIVER = ProviderDriverKind.make("ontoscience");
 const Config = Schema.Struct({ customModels: Schema.Array(CustomModelEntry) });
 
 export const OntoScienceDriver: ProviderDriver<
   typeof Config.Type,
-  IdAllocator.IdAllocatorV2 | McpProviderSessions.McpProviderSessions
+  | IdAllocator.IdAllocatorV2
+  | McpProviderSessions.McpProviderSessions
+  | FileSystem.FileSystem
+  | ServerConfig.ServerConfig
 > = {
   driverKind: DRIVER,
   metadata: {

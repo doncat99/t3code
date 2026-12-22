@@ -1,5 +1,4 @@
 import { useConversationHost } from "./chat/conversationHost";
-import { conversationHostThreadId } from "./chat/conversationHost.logic";
 import { m } from "../i18n/messages";
 import { useConversationLayout } from "../conversationLayout";
 import { readWorkbenchHost } from "../workbenchHost";
@@ -3618,10 +3617,9 @@ export default function ChatView(props: ChatViewProps) {
   const hostAssistant = serverProjection?.messages.findLast(
     (message) => message.role === "assistant",
   );
-  // The standalone workbench has no OntoScience host. Conversation and compact
-  // layouts do, so keep the native thread identity available for the bridge.
+  // Every layout exposes the active native thread to an attached host.
   useConversationHost({
-    threadId: conversationHostThreadId(conversationLayout, activeThread?.id),
+    threadId: activeThread?.id,
     draft: hostDraft,
     send: hostSend,
     stop: onInterruptStable,

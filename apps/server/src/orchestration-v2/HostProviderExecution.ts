@@ -13,7 +13,13 @@ export interface HostProviderExecution {
 
 export interface HostProviderChatMessage {
   readonly role: "system" | "user" | "assistant" | "tool";
-  readonly content: string | null;
+  readonly content:
+    | string
+    | null
+    | ReadonlyArray<
+        | { readonly type: "text"; readonly text: string }
+        | { readonly type: "image_url"; readonly image_url: { readonly url: string } }
+      >;
   readonly tool_call_id?: string;
   readonly tool_calls?: ReadonlyArray<{
     readonly id: string;

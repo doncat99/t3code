@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "@effect/vitest";
 import {
   EnvironmentId,
+  ChatAttachmentId,
   ProviderInstanceId,
   ProviderSessionId,
   RuntimeRequestId,
@@ -14,6 +15,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as FileSystem from "effect/FileSystem";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -21,8 +23,14 @@ import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter"
 import { makeTurnInput } from "./AcpAdapterV2.testkit.ts";
 import { makeOntoScienceAdapterV2 } from "./OntoScienceAdapterV2.ts";
 import { ontoScienceMcpFormQuestions, ontoScienceMcpFormResponse } from "./OntoScienceAdapterV2.ts";
+import { ServerConfig } from "../../config.ts";
+import { resolveAttachmentPath } from "../../attachmentStore.ts";
 
-const testLayer = Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer).pipe(
+const testLayer = Layer.mergeAll(
+  IdAllocator.layer,
+  McpProviderSessions.layer,
+  ServerConfig.layerTest(process.cwd(), { prefix: "onto-attachment-" }),
+).pipe(
   Layer.provideMerge(
     Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NodeCrypto.layerSecureRandom),
   ),
@@ -116,105 +124,145 @@ describe("OntoScience MCP input", () => {
     ).toEqual({ action: "accept", _meta: { persist: "always" }, content: {} });
   });
 
-  it.live(
-    "keeps consecutive streamed turns on the OntoScience provider and sends prior history",
-    () =>
-      Effect.gen(function* () {
-        const instanceId = ProviderInstanceId.make("hostOntoScience");
-        const threadId = ThreadId.make("thread-ontoscience-stream");
-        const providerSessionId = ProviderSessionId.make("provider-session-ontoscience-stream");
-        const selection = { instanceId, model: "hosted-chat-model" };
-        const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
-          runtimeMode: "approval-required",
-          interactionMode: "default",
-          cwd: "/workspace",
+  it.live("keeps consecutive streamed turns and image history on the OntoScience provider", () =>
+    Effect.gen(function* () {
+      const instanceId = ProviderInstanceId.make("hostOntoScience");
+      const threadId = ThreadId.make("thread-ontoscience-stream");
+      const providerSessionId = ProviderSessionId.make("provider-session-ontoscience-stream");
+      const selection = { instanceId, model: "hosted-chat-model" };
+      const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+        cwd: "/workspace",
+      });
+      const calls: Array<Record<string, unknown>> = [];
+      const fs = yield* FileSystem.FileSystem;
+      const config = yield* ServerConfig;
+      const bytes = Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC",
+        "base64",
+      );
+      const image = {
+        type: "image" as const,
+        id: ChatAttachmentId.make("onto-image"),
+        name: "evidence.png",
+        mimeType: "image/png",
+        sizeBytes: bytes.length,
+      };
+      const imagePath = resolveAttachmentPath({
+        attachmentsDir: config.attachmentsDir,
+        attachment: image,
+      });
+      if (!imagePath) throw new Error("Expected native image storage path");
+      yield* fs.makeDirectory(config.attachmentsDir, { recursive: true });
+      yield* fs.writeFile(imagePath, bytes);
+      const originalFetch = globalThis.fetch;
+      vi.stubGlobal("fetch", async (_input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+        calls.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        return new Response(
+          'data: {"choices":[{"delta":{"content":"answer"},"finish_reason":"stop"}]}\n\n' +
+            'data: {"choices":[],"usage":{"prompt_tokens":5,"completion_tokens":2}}\n\n' +
+            "data: [DONE]\n\n",
+          { headers: { "content-type": "text/event-stream" } },
+        );
+      });
+      try {
+        const adapter = yield* makeOntoScienceAdapterV2({ instanceId });
+        const session = yield* adapter.openSession({
+          threadId,
+          providerSessionId,
+          modelSelection: selection,
+          runtimePolicy,
         });
-        const calls: Array<Record<string, unknown>> = [];
-        const originalFetch = globalThis.fetch;
-        vi.stubGlobal("fetch", async (_input: Parameters<typeof fetch>[0], init?: RequestInit) => {
-          calls.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
-          return new Response(
-            'data: {"choices":[{"delta":{"content":"answer"},"finish_reason":"stop"}]}\n\n' +
-              'data: {"choices":[],"usage":{"prompt_tokens":5,"completion_tokens":2}}\n\n' +
-              "data: [DONE]\n\n",
-            { headers: { "content-type": "text/event-stream" } },
+        const providerThread = yield* session.ensureThread({
+          threadId,
+          modelSelection: selection,
+          runtimePolicy,
+        });
+        const now = yield* DateTime.now;
+        for (const ordinal of [1, 2]) {
+          const turn = makeTurnInput({
+            threadId,
+            providerThread,
+            instanceId,
+            runtimePolicy,
+            now,
+            ordinal,
+            modelSelection: selection,
+          });
+          yield* session.startTurn({
+            ...turn,
+            message: { ...turn.message, attachments: ordinal === 1 ? [image] : [] },
+            hostProviderExecution: {
+              attemptId: turn.attemptId,
+              provider: "ontoscience",
+              endpoint: "http://127.0.0.1:4321/api/ontoscience-default/v1",
+              apiKey: "ephemeral-test-grant",
+              model: selection.model,
+            },
+            conversationHistory:
+              ordinal === 1
+                ? []
+                : [
+                    {
+                      createdBy: "agent",
+                      creationSource: "provider",
+                      id: turn.message.messageId,
+                      threadId,
+                      runId: turn.runId,
+                      nodeId: turn.rootNodeId,
+                      role: "assistant",
+                      text: "prior OntoScience answer",
+                      attachments: [image],
+                      streaming: false,
+                      createdAt: now,
+                      updatedAt: now,
+                    },
+                  ],
+          });
+          const events = yield* session.events.pipe(
+            Stream.takeUntil((event) => event.type === "turn.terminal"),
+            Stream.runCollect,
           );
-        });
-        try {
-          const adapter = yield* makeOntoScienceAdapterV2({ instanceId });
-          const session = yield* adapter.openSession({
-            threadId,
-            providerSessionId,
-            modelSelection: selection,
-            runtimePolicy,
-          });
-          const providerThread = yield* session.ensureThread({
-            threadId,
-            modelSelection: selection,
-            runtimePolicy,
-          });
-          const now = yield* DateTime.now;
-          for (const ordinal of [1, 2]) {
-            const turn = makeTurnInput({
-              threadId,
-              providerThread,
-              instanceId,
-              runtimePolicy,
-              now,
-              ordinal,
-              modelSelection: selection,
-            });
-            yield* session.startTurn({
-              ...turn,
-              hostProviderExecution: {
-                attemptId: turn.attemptId,
-                provider: "ontoscience",
-                endpoint: "http://127.0.0.1:4321/api/ontoscience-default/v1",
-                apiKey: "ephemeral-test-grant",
-                model: selection.model,
-              },
-              conversationHistory:
-                ordinal === 1
-                  ? []
-                  : [
-                      {
-                        createdBy: "agent",
-                        creationSource: "provider",
-                        id: turn.message.messageId,
-                        threadId,
-                        runId: turn.runId,
-                        nodeId: turn.rootNodeId,
-                        role: "assistant",
-                        text: "prior OntoScience answer",
-                        attachments: [],
-                        streaming: false,
-                        createdAt: now,
-                        updatedAt: now,
-                      },
-                    ],
-            });
-            const events = yield* session.events.pipe(
-              Stream.takeUntil((event) => event.type === "turn.terminal"),
-              Stream.runCollect,
-            );
-            expect(Array.from(events).every((event) => event.driver === "ontoscience")).toBe(true);
-            expect(
-              Array.from(events).some(
-                (event) => event.type === "turn.terminal" && event.status === "completed",
-              ),
-            ).toBe(true);
-          }
-        } finally {
-          vi.stubGlobal("fetch", originalFetch);
+          expect(Array.from(events).every((event) => event.driver === "ontoscience")).toBe(true);
+          expect(
+            Array.from(events).some(
+              (event) => event.type === "turn.terminal" && event.status === "completed",
+            ),
+          ).toBe(true);
         }
-        expect(calls).toHaveLength(2);
-        expect(calls[0]?.messages).toHaveLength(1);
-        expect(calls[1]?.messages).toMatchObject([
-          { role: "assistant", content: "prior OntoScience answer" },
-          { role: "user", content: "test prompt" },
-        ]);
-        expect(calls.every((call) => call.model === selection.model)).toBe(true);
-      }).pipe(Effect.scoped, Effect.provide(testLayer)),
+      } finally {
+        vi.stubGlobal("fetch", originalFetch);
+      }
+      expect(calls).toHaveLength(2);
+      expect(calls[0]?.messages).toHaveLength(1);
+      expect(calls[1]?.messages).toMatchObject([
+        {
+          role: "assistant",
+          content: [
+            { type: "text", text: "prior OntoScience answer" },
+            {
+              type: "image_url",
+              image_url: { url: `data:image/png;base64,${bytes.toString("base64")}` },
+            },
+          ],
+        },
+        { role: "user", content: "test prompt" },
+      ]);
+      expect(calls[0]?.messages).toMatchObject([
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "test prompt" },
+            {
+              type: "image_url",
+              image_url: { url: `data:image/png;base64,${bytes.toString("base64")}` },
+            },
+          ],
+        },
+      ]);
+      expect(calls.every((call) => call.model === selection.model)).toBe(true);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 
   it.live("reuses the emitted error item for the failed terminal event", () =>
