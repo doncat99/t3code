@@ -37,6 +37,12 @@ NodeTest.test("both native entries preserve the upstream React Compiler runtime"
       modules.some((code) => /from\s*["']react\/compiler-runtime["']/.test(code)),
       `${output} must retain compiler memoization required by native render state`,
     );
+    if (output === "dist-workbench") {
+      NodeAssert.ok(
+        modules.some((code) => /from\s*["']\.\.\/dist\/i18n\/runtime\.js["']/.test(code)),
+        "workbench must use the conversation entry's locale owner",
+      );
+    }
   }
 });
 

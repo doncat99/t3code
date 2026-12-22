@@ -370,6 +370,18 @@ describe("resolveComposerProviderSelection", () => {
     ).toBe("Sign in to Antigravity in provider settings before sending.");
   });
 
+  it("keeps an unavailable hosted selection from switching to a local account", () => {
+    const hosted = entry("codex", "hostDefault", { enabled: false });
+    const selection = resolveComposerProviderSelection({
+      entries: [entry("codex"), hosted],
+      candidateInstanceIds: [hosted.instanceId],
+      lockedProvider: null,
+      lockedInstanceId: null,
+    });
+    expect(selection.selectedProviderEntry).toBeUndefined();
+    expect(selection.unavailableProviderInstanceId).toBe(hosted.instanceId);
+  });
+
   it("does not continue an existing Antigravity thread in another profile after deletion", () => {
     const missingInstanceId = ProviderInstanceId.make("google_work");
     const selection = resolveComposerProviderSelection({

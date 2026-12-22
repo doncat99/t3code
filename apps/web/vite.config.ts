@@ -1,6 +1,4 @@
 import * as NodeZlib from "node:zlib";
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- Vite build plugins inspect the generated artifact synchronously.
-import * as NodeFS from "node:fs";
 
 import { vite as gtCompiler } from "@generaltranslation/compiler";
 import react from "@vitejs/plugin-react";
@@ -122,13 +120,6 @@ const browserTestProject = {
     "import.meta.env.T3_TEST_BUILT_UI": JSON.stringify(process.env.T3_TEST_BUILT_UI === "1"),
     "import.meta.env.T3_TEST_UI_ROOT": JSON.stringify(
       new URL("../../packages/conversation-ui/", import.meta.url).pathname,
-    ),
-    "import.meta.env.T3_TEST_WORKBENCH_RUNTIME": JSON.stringify(
-      process.env.T3_TEST_BUILT_UI === "1"
-        ? NodeFS.readdirSync(
-            new URL("../../packages/conversation-ui/dist-workbench/", import.meta.url),
-          ).find((name) => /^workbenchRuntime-.*\.js$/.test(name))
-        : "",
     ),
   },
   // Pre-bundle lazy browser and worker dependencies to avoid mid-run reloads.

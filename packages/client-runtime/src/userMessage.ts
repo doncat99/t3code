@@ -153,9 +153,24 @@ export function resolveUserMessagePresentation(message: {
       scheduledTaskId: legacyTaskId === undefined ? undefined : ScheduledTaskId.make(legacyTaskId),
     };
   }
+  let text = message.text;
+  const contextStart = text.lastIndexOf("\n\n<ontoscience-context>\n");
+  const contextEnd = "\n</ontoscience-context>";
+  if (contextStart >= 0 && text.endsWith(contextEnd)) {
+    try {
+      const context: unknown = JSON.parse(
+        text.slice(contextStart + "\n\n<ontoscience-context>\n".length, -contextEnd.length),
+      );
+      if (typeof context === "object" && context !== null && !Array.isArray(context)) {
+        text = text.slice(0, contextStart);
+      }
+    } catch {
+      // Malformed or quoted markup remains visible as user content.
+    }
+  }
   return {
     // The agent needs words to start a turn; people sent only the attachments.
-    text: isAttachmentOnlyBootstrapPrompt(message.text) ? "" : message.text,
+    text: isAttachmentOnlyBootstrapPrompt(text) ? "" : text,
     attribution:
       message.createdBy !== "agent"
         ? null

@@ -118,9 +118,8 @@ describe("embedded i18n runtime", () => {
         expect(screen.container.textContent).toBe("通知恢复设备默认设置通知恢复设备默认设置"),
       );
       await import(/* @vite-ignore */ `${root}dist-workbench/workbench.js`);
-      await import(
-        /* @vite-ignore */ `${root}dist-workbench/${import.meta.env.T3_TEST_WORKBENCH_RUNTIME}`
-      );
+      // The private workbench runtime requires a configured transport. Its shared
+      // locale owner is checked in the artifact graph and exercised by host E2E.
       await runtime.whenLocaleReady();
       document.documentElement.lang = "en";
       await vi.waitFor(() =>

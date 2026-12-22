@@ -74,6 +74,15 @@ describe("resolveUserMessageFileCards", () => {
 });
 
 describe("resolveUserMessagePresentation", () => {
+  it("keeps host context in execution text while presenting only the user's prompt", () => {
+    const text =
+      'Explain this\n\n<ontoscience-context>\n{"projectId":"project-one"}\n</ontoscience-context>';
+    expect(resolveUserMessagePresentation({ role: "user", text }).text).toBe("Explain this");
+    expect(resolveUserMessagePresentation({ role: "assistant", text }).text).toBe(text);
+    const quoted = "Explain this\n\n<ontoscience-context>\nexample\n</ontoscience-context>";
+    expect(resolveUserMessagePresentation({ role: "user", text: quoted }).text).toBe(quoted);
+  });
+
   it("shows a guest's own words and name, not the attributed text the agent reads", () => {
     expect(
       resolveUserMessagePresentation({

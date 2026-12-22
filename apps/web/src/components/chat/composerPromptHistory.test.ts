@@ -24,6 +24,14 @@ function forward(position: ComposerPromptHistoryPosition | null, currentPrompt: 
 }
 
 describe("recallableComposerPrompt", () => {
+  it("rebuilds host context on retry instead of recalling the previous execution envelope", () => {
+    expect(
+      recallableComposerPrompt(
+        'Explain this\n\n<ontoscience-context>\n{"projectId":"project-one"}\n</ontoscience-context>',
+      ),
+    ).toBe("Explain this");
+  });
+
   it("removes canonical references without restoring dangling chips", () => {
     const sent =
       "Look at [Terminal](t3-context://v1/terminal/term-1) please\n    indented  code\n![image](t3-context://v1/image/img-1)";

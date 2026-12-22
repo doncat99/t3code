@@ -254,6 +254,11 @@ describe("HostedDefault", () => {
     const provider = args.find((value) => value.startsWith("model_providers.host_default="));
     expect(provider).toContain('wire_api="responses"');
     expect(provider).toContain("requires_openai_auth=false");
+    const attempt = args.find((value) => value.startsWith("model_providers.ontoscience_attempt="));
+    expect(attempt).toContain(`base_url=${JSON.stringify(input.baseUrl)}`);
+    expect(attempt).toContain('wire_api="responses"');
+    expect(attempt).toContain("requires_openai_auth=false");
+    expect(attempt).not.toContain("env_key");
   });
 
   it.each([

@@ -41,6 +41,9 @@ export const hostedDefaultInstance = (host: typeof HostedDefault.Type) => ({
       'web_search="disabled"',
       // This provider ID is durable in Codex rollouts; keep it stable across host restarts.
       `model_providers.host_default={name="Default",base_url=${JSON.stringify(host.baseUrl)},wire_api="responses",requires_openai_auth=false,supports_websockets=false}`,
+      // History operations reopen the CLI after the attempt credential has been revoked.
+      // Keep its recorded provider name resolvable through the daemon boundary.
+      `model_providers.ontoscience_attempt={name="OntoScience",base_url=${JSON.stringify(host.baseUrl)},wire_api="responses",requires_openai_auth=false,supports_websockets=false}`,
       ...(host.mcp
         ? [
             `mcp_servers.ontoscience={command=${JSON.stringify(host.mcp.command)},args=${JSON.stringify(host.mcp.args)},enabled=true}`,

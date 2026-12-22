@@ -106,7 +106,9 @@ export function recallableComposerPrompt(
   messageText: string,
   keptContextIds: ReadonlySet<string> = new Set(),
 ): string {
-  let prompt = trimMessageText(messageText);
+  let prompt = trimMessageText(
+    resolveUserMessagePresentation({ role: "user", text: messageText }).text,
+  );
   if (prompt.startsWith(CLAUDE_ULTRATHINK_PREFIX)) {
     prompt = prompt.slice(CLAUDE_ULTRATHINK_PREFIX.length);
   }
