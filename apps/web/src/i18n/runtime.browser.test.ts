@@ -89,10 +89,6 @@ describe("embedded i18n runtime", () => {
       document.documentElement.lang = "zh";
       const root = `/@fs${import.meta.env.T3_TEST_UI_ROOT}`;
       const native = await import(/* @vite-ignore */ `${root}dist/index.js`);
-      await import(/* @vite-ignore */ `${root}dist-workbench/workbench.js`);
-      await import(
-        /* @vite-ignore */ `${root}dist-workbench/${import.meta.env.T3_TEST_WORKBENCH_RUNTIME}`
-      );
       const runtime = await import(/* @vite-ignore */ `${root}dist/i18n/runtime.js`);
       const { I18nProvider: BuiltProvider } = await import(
         /* @vite-ignore */ `${root}dist/i18n/I18nProvider.js`
@@ -109,20 +105,23 @@ describe("embedded i18n runtime", () => {
           createElement(BuiltT, null, "Restore device defaults"),
         );
       }
-      runtime.startI18n();
-      await runtime.whenLocaleReady();
       await using screen = await render(
         createElement(
           "div",
           null,
-          createElement(BuiltProvider, null, createElement(Copy)),
           createElement(native.NativeConversationProvider, null, createElement(Copy)),
+          createElement(BuiltProvider, null, createElement(Copy)),
         ),
         { locale: false, router: false },
       );
       await vi.waitFor(() =>
         expect(screen.container.textContent).toBe("通知恢复设备默认设置通知恢复设备默认设置"),
       );
+      await import(/* @vite-ignore */ `${root}dist-workbench/workbench.js`);
+      await import(
+        /* @vite-ignore */ `${root}dist-workbench/${import.meta.env.T3_TEST_WORKBENCH_RUNTIME}`
+      );
+      await runtime.whenLocaleReady();
       document.documentElement.lang = "en";
       await vi.waitFor(() =>
         expect(screen.container.textContent).toBe(

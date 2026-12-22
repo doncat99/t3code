@@ -4066,7 +4066,7 @@ export default function ChatView(props: ChatViewProps) {
         style={
           {
             "--chat-header-height":
-              embedded || conversationLayout === "compact"
+              embedded || conversationLayout === "conversation"
                 ? "0px"
                 : "var(--workspace-topbar-height)",
           } as CSSProperties
@@ -4074,7 +4074,7 @@ export default function ChatView(props: ChatViewProps) {
         inert={rightPanelMaximized}
         onMouseUp={preventMiddleClickPasteOutsideEditable}
       >
-        {!workbench || embedded ? null : (
+        {conversationLayout === "conversation" || embedded ? null : (
           <header
             ref={threadPanelPopoverAnchorRef}
             data-chat-header
