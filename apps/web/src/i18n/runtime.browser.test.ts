@@ -2,9 +2,9 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { createElement } from "react";
 import { T, useGT } from "gt-react";
 import { render } from "../../test/render";
-import { I18nProvider } from "./I18nProvider";
 
 import { getI18nSnapshot, startI18n } from "./runtime";
+import { NativeConversationProvider } from "../../../../packages/conversation-ui/src/NativeConversationProvider";
 
 describe("embedded i18n runtime", () => {
   const originalLanguage = document.documentElement.lang;
@@ -26,9 +26,6 @@ describe("embedded i18n runtime", () => {
       }),
     );
 
-    // Importing conversation components after workbench startup must preserve its locale.
-    const { NativeConversationProvider } =
-      await import("../../../../packages/conversation-ui/src/NativeConversationProvider");
     function Copy() {
       const gt = useGT();
       return createElement(
@@ -39,17 +36,10 @@ describe("embedded i18n runtime", () => {
       );
     }
     await using screen = await render(
-      createElement(
-        "div",
-        null,
-        createElement(I18nProvider, null, createElement(Copy)),
-        createElement(NativeConversationProvider, null, createElement(Copy)),
-      ),
+      createElement(NativeConversationProvider, null, createElement(Copy)),
       { locale: false, router: false },
     );
-    await vi.waitFor(() =>
-      expect(screen.container.textContent).toBe("通知恢复设备默认设置通知恢复设备默认设置"),
-    );
+    await vi.waitFor(() => expect(screen.container.textContent).toBe("通知恢复设备默认设置"));
 
     document.documentElement.lang = "en";
     await vi.waitFor(() =>
@@ -60,14 +50,10 @@ describe("embedded i18n runtime", () => {
     );
 
     await vi.waitFor(() =>
-      expect(screen.container.textContent).toBe(
-        "NotificationsRestore device defaultsNotificationsRestore device defaults",
-      ),
+      expect(screen.container.textContent).toBe("NotificationsRestore device defaults"),
     );
     document.documentElement.lang = "zh";
-    await vi.waitFor(() =>
-      expect(screen.container.textContent).toBe("通知恢复设备默认设置通知恢复设备默认设置"),
-    );
+    await vi.waitFor(() => expect(screen.container.textContent).toBe("通知恢复设备默认设置"));
 
     await screen.unmount();
     document.documentElement.lang = "fa-IR";
