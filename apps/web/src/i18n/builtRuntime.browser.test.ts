@@ -22,6 +22,7 @@ describe("built embedded i18n runtime", () => {
       const { T: BuiltT, useGT: useBuiltGT } = await import(
         /* @vite-ignore */ `${root}dist/i18n/gt.js`
       );
+      using languageWrites = vi.spyOn(document.documentElement, "lang", "set");
       runtime.startI18n();
       function Copy() {
         const gt = useBuiltGT();
@@ -45,6 +46,7 @@ describe("built embedded i18n runtime", () => {
         expect(screen.container.textContent).toBe("通知恢复设备默认设置通知恢复设备默认设置"),
       );
       await runtime.whenLocaleReady();
+      expect(languageWrites).not.toHaveBeenCalled();
       document.documentElement.lang = "en";
       await vi.waitFor(() =>
         expect(screen.container.textContent).toBe(

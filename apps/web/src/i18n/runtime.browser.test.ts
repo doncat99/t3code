@@ -20,11 +20,13 @@ describe("embedded i18n runtime", () => {
 
     startI18n();
     await vi.waitFor(() =>
-      expect(getI18nSnapshot()).toEqual({
+      expect(getI18nSnapshot()).toMatchObject({
         locale: "zh",
         formattingLocale: "zh-CN",
       }),
     );
+
+    using languageWrites = vi.spyOn(document.documentElement, "lang", "set");
 
     function Copy() {
       const gt = useGT();
@@ -41,9 +43,10 @@ describe("embedded i18n runtime", () => {
     );
     await vi.waitFor(() => expect(screen.container.textContent).toBe("通知恢复设备默认设置"));
 
+    expect(languageWrites).not.toHaveBeenCalled();
     document.documentElement.lang = "en";
     await vi.waitFor(() =>
-      expect(getI18nSnapshot()).toEqual({
+      expect(getI18nSnapshot()).toMatchObject({
         locale: "en",
         formattingLocale: "en",
       }),
@@ -58,7 +61,7 @@ describe("embedded i18n runtime", () => {
     await screen.unmount();
     document.documentElement.lang = "fa-IR";
     await vi.waitFor(() =>
-      expect(getI18nSnapshot()).toEqual({
+      expect(getI18nSnapshot()).toMatchObject({
         locale: "en",
         formattingLocale: "fa-IR",
       }),

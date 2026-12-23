@@ -8,7 +8,17 @@ export function useFormattingLocale(): string | undefined {
 }
 
 export function I18nProvider({ children }: { readonly children: ReactNode }) {
-  const { locale } = useSyncExternalStore(subscribeI18n, getI18nSnapshot);
-  // GT loads each catalog itself; the runtime has it cached before it names the locale here.
-  return <GTProvider locale={locale}>{children}</GTProvider>;
+  const { locale, translations } = useSyncExternalStore(subscribeI18n, getI18nSnapshot);
+  const embedded = Boolean(import.meta.env.T3_CONVERSATION_EMBEDDED);
+  if (embedded && !translations) return null;
+  // Supplying translations keeps embedded GT from writing the host document language.
+  return (
+    <GTProvider
+      locale={locale}
+      translations={embedded ? translations : undefined}
+      _syncConditions={!embedded}
+    >
+      {children}
+    </GTProvider>
+  );
 }
