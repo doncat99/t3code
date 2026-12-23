@@ -1,6 +1,5 @@
 import { getTranslationsSnapshot } from "gt-react";
 
-import { getClientSettings, subscribeClientSettings } from "../hooks/useSettings";
 import { initializeI18n } from "./initializeI18n";
 import { DEFAULT_LOCALE, resolveWebLocaleSelection } from "./locales";
 import { setActiveLocale } from "./messages";
@@ -18,6 +17,8 @@ let requestedLocale: ReturnType<typeof resolveWebLocaleSelection> = {
 };
 let hostLanguageObserver: MutationObserver | undefined;
 let started = false;
+let embedded = false;
+let clientLanguage: { get(): string; subscribe(listener: () => void): () => void } | undefined;
 
 function activateLocale(locale: string): void {
   if (requestedLocale.catalogLocale !== locale) return;
@@ -30,10 +31,9 @@ function activateLocale(locale: string): void {
 
 function applyLanguageSetting(): void {
   // Not desktopBridge.getSystemLocale(): that is the regional/time locale, not the UI language.
-  const embedded = import.meta.env.T3_CONVERSATION_EMBEDDED;
   const language = embedded
     ? document.documentElement.lang || DEFAULT_LOCALE
-    : getClientSettings().language;
+    : clientLanguage!.get();
   requestedLocale = resolveWebLocaleSelection(
     language,
     embedded ? [language] : navigator.languages,
@@ -43,11 +43,19 @@ function applyLanguageSetting(): void {
   void whenLocaleReady();
 }
 
-export function startI18n(): void {
+export function startI18n(settings?: {
+  get(): string;
+  subscribe(listener: () => void): () => void;
+}): void {
   if (started) return;
+  embedded = Boolean(import.meta.env.T3_CONVERSATION_EMBEDDED);
+  if (!embedded && !settings) {
+    throw new Error("Client language settings are required.");
+  }
+  clientLanguage = settings;
   started = true;
   initializeI18n();
-  if (import.meta.env.T3_CONVERSATION_EMBEDDED) {
+  if (embedded) {
     hostLanguageObserver?.disconnect();
     hostLanguageObserver = new MutationObserver(applyLanguageSetting);
     hostLanguageObserver.observe(document.documentElement, {
@@ -55,7 +63,7 @@ export function startI18n(): void {
       attributeFilter: ["lang"],
     });
   } else {
-    subscribeClientSettings(applyLanguageSetting);
+    clientLanguage!.subscribe(applyLanguageSetting);
     window.addEventListener("languagechange", applyLanguageSetting);
   }
   applyLanguageSetting();

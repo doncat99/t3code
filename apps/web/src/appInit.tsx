@@ -302,7 +302,7 @@ export function startAppServices(
   guardDomAgainstPageTranslation();
 
   if (!options.hostOwnsAppearance) startClientAppearance();
-  startI18n();
+  startI18n({ get: () => getClientSettings().language, subscribe: subscribeClientSettings });
   if (!options.hostOwnsAppearance) startDocumentTitle(router);
   startHostEnvironmentLookup();
   appAtomRegistry.subscribe(primaryRelayTracingAllowedAtom, setServerRelayTelemetry, {
