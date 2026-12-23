@@ -665,7 +665,7 @@ describe("default model settings and new-thread composer parity", () => {
   );
 });
 
-describe("composer fallback to another instance of the same driver", () => {
+describe("composer explicit instance selection", () => {
   const claude = ProviderDriverKind.make("claudeAgent");
   const disabled = ProviderInstanceId.make("claudeAgent");
   const fallback = ProviderInstanceId.make("claude_team");
@@ -756,26 +756,38 @@ describe("composer fallback to another instance of the same driver", () => {
     return { selectedInstanceId, state, traits };
   }
 
-  it("keeps the requested instance's effort on the fallback instance", () => {
-    const { selectedInstanceId, state, traits } = composerFor({
-      providers,
-      threadModelSelection: picked,
+  it("preserves a disabled requested instance without selecting another account", () => {
+    const selection = resolveComposerProviderSelection({
+      entries: providerInstanceEntriesFor(
+        providers,
+        {
+          ...DEFAULT_UNIFIED_SETTINGS,
+          providerInstances: Object.fromEntries(
+            providers.map((entry) => [
+              entry.instanceId,
+              {
+                driver: entry.driver,
+                enabled: entry.enabled,
+                config: {},
+              },
+            ]),
+          ),
+        },
+        null,
+      ),
+      candidateInstanceIds: [picked.instanceId],
+      lockedProvider: null,
+      lockedInstanceId: undefined,
     });
 
-    expect(selectedInstanceId).toBe(fallback);
-    expect(state.selectedModel).toBe("claude-opus-5-5");
-    expect(traits.promptEffort).toBe("xhigh");
-    expect(
-      createModelSelection(fallback, state.selectedModel, traits.modelOptionsForDispatch),
-    ).toEqual(
-      createModelSelection(fallback, "claude-opus-5-5", [{ id: "effort", value: "xhigh" }]),
-    );
+    expect(selection.requestedInstanceId).toBe(disabled);
+    expect(selection.selectedProviderEntry).toBeUndefined();
   });
 
   it("does not carry options picked with another model", () => {
     // An optionless draft pick takes its options from the thread, which holds another model.
     const { state, traits } = composerFor({
-      providers,
+      providers: providers.map((entry) => ({ ...entry, enabled: true })),
       threadModelSelection: createModelSelection(disabled, "claude-sonnet-4-6", [
         { id: "effort", value: "high" },
       ]),
