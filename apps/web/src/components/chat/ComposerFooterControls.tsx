@@ -11,7 +11,7 @@ import { focusRequestedPermission, useComposerMenuProps } from "./composerEventS
 import { ComposerPrimaryActions } from "./ComposerPrimaryActions";
 import { resolveModelPickerSelectedModel } from "./ModelPickerContent";
 import { ProviderModelPicker } from "./ProviderModelPicker";
-import { resolveRuntimeModeOption } from "./runtimeModeConfig";
+import { hasRuntimeModeChoice, resolveRuntimeModeOption } from "./runtimeModeConfig";
 import { useComposerMenuState } from "./useComposerMenuState";
 import {
   RuntimeModeLimitsTargetContext,
@@ -40,6 +40,7 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
   const runtimeModeOption =
     props.runtimeModeOptions.find((option) => option.mode === props.runtimeMode) ??
     resolveRuntimeModeOption("approval-required", messages);
+  if (!hasRuntimeModeChoice(props.runtimeModeOptions)) return null;
   const RuntimeModeIcon = runtimeModeOption.icon;
   // The chip opens the same Permissions toggle used in the model picker and the overflow menu.
   const permissionsTooltip = gt`Permissions: ${{ mode: runtimeModeOption.label }}. ${{ description: runtimeModeOption.description }}`;

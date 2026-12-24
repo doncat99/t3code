@@ -19,6 +19,7 @@ import { useComposerMenuState } from "./chat/useComposerMenuState";
 import {
   resolveCompatibleRuntimeMode,
   resolveRuntimeModeOptions,
+  hasRuntimeModeChoice,
   runtimeModeConfig,
 } from "./chat/runtimeModeConfig";
 import { ComposerContextLabel } from "./ComposerContextLabel";
@@ -53,6 +54,7 @@ export function ComposerContextPermissions(props: {
   );
   const composerMenuProps = useComposerMenuProps();
   const [open, setOpen] = useComposerMenuState(use(HiddenThreadContext));
+  if (!hasRuntimeModeChoice(options)) return null;
   const { icon: Icon } = runtimeModeConfig[mode];
   const label = messages(runtimeModeConfig[mode].label);
   return (

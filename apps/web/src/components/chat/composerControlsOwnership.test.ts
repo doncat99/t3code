@@ -6,6 +6,7 @@ const base = {
   matchesDefault: true,
   collapsed: false,
   measuredHiddenBlockCount: 0,
+  hasModeChoice: true,
 };
 
 describe("resolveComposerControlsOwnership", () => {
@@ -15,6 +16,19 @@ describe("resolveComposerControlsOwnership", () => {
       accessDisplay: "label",
       showModeBlock: true,
       pickerOwnsModeShortcut: false,
+    });
+  });
+
+  it("hides the chip when there is no mode to choose", () => {
+    const result = resolveComposerControlsOwnership({
+      ...base,
+      matchesDefault: false,
+      hasModeChoice: false,
+    });
+    expect(result).toMatchObject({
+      accessDisplay: "hidden",
+      showModeBlock: false,
+      pickerOwnsModeShortcut: true,
     });
   });
 });

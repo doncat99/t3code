@@ -150,3 +150,10 @@ export function resolveRuntimeModeOptions(
     return disabledReason === undefined ? option : { ...option, disabledReason };
   });
 }
+
+/** A permissions control is useful only when the user can choose between modes. */
+export function hasRuntimeModeChoice(
+  options: ReadonlyArray<{ readonly disabledReason?: string }>,
+): boolean {
+  return options.filter((option) => option.disabledReason === undefined).length > 1;
+}

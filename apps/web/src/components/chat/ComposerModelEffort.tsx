@@ -26,6 +26,7 @@ import {
 import { Switch } from "../ui/switch";
 import type { ComposerControlSize } from "./ComposerControl";
 import { ComposerPermissionsSection, type RuntimeModeOption } from "./ComposerFooterControls";
+import { hasRuntimeModeChoice } from "./runtimeModeConfig";
 import { composerFloatingLayerProps, focusCheckedPermission } from "./composerEventScope";
 import { EffortGlyph, FastBolt, resolveEffortGlyph } from "./EffortGlyph";
 import {
@@ -733,7 +734,7 @@ function PermissionsMenu(props: {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const current = props.options.find((option) => option.mode === props.runtimeMode);
-  if (!current) return null;
+  if (!current || !hasRuntimeModeChoice(props.options)) return null;
   const CurrentIcon = current.icon;
   return (
     <Menu

@@ -3,7 +3,9 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   draftRuntimeModeLimitsInstance,
   draftSupportedRuntimeModes,
+  hasRuntimeModeChoice,
   resolveCompatibleRuntimeMode,
+  resolveRuntimeModeOption,
 } from "./runtimeModeConfig";
 
 describe("draftSupportedRuntimeModes", () => {
@@ -46,5 +48,29 @@ describe("draftRuntimeModeLimitsInstance", () => {
     { label: "models on different providers", selections: [claude, codex], expected: undefined },
   ])("checks the limits of the provider every thread uses: $label", ({ selections, expected }) => {
     expect(draftRuntimeModeLimitsInstance("active", selections)).toBe(expected);
+  });
+});
+
+describe("hasRuntimeModeChoice", () => {
+  it("hides the permissions control when only one mode is usable", () => {
+    expect(hasRuntimeModeChoice([resolveRuntimeModeOption("approval-required")])).toBe(false);
+  });
+
+  it("counts only enabled modes", () => {
+    expect(
+      hasRuntimeModeChoice([
+        resolveRuntimeModeOption("approval-required"),
+        { ...resolveRuntimeModeOption("full-access"), disabledReason: "Managed policy" },
+      ]),
+    ).toBe(false);
+  });
+
+  it("keeps the control when two modes are usable", () => {
+    expect(
+      hasRuntimeModeChoice([
+        resolveRuntimeModeOption("approval-required"),
+        resolveRuntimeModeOption("full-access"),
+      ]),
+    ).toBe(true);
   });
 });

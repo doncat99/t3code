@@ -9,12 +9,15 @@ export function resolveComposerControlsOwnership(input: {
   readonly collapsed: boolean;
   /** How many trailing blocks the width measurement moved into the overflow menu. */
   readonly measuredHiddenBlockCount: number;
+  /** Whether at least two non-disabled runtime modes are available to choose. */
+  readonly hasModeChoice: boolean;
 }) {
-  const accessDisplay = input.matchesDefault
-    ? ("hidden" as const)
-    : input.collapsed
-      ? ("icon" as const)
-      : ("label" as const);
+  const accessDisplay =
+    !input.hasModeChoice || input.matchesDefault
+      ? ("hidden" as const)
+      : input.collapsed
+        ? ("icon" as const)
+        : ("label" as const);
   const showModeBlock = accessDisplay !== "hidden";
   const modeHidden = showModeBlock && input.measuredHiddenBlockCount > 0;
   const hiddenBlockIds = modeHidden ? (["mode"] as const) : ([] as const);

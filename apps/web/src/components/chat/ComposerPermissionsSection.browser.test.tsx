@@ -97,3 +97,18 @@ it("opens permissions directly from the context strip and applies a supported mo
   await userEvent.keyboard("{Escape}");
   await expect.element(trigger).toHaveFocus();
 });
+
+it("does not expose a permissions trigger when the provider has one usable mode", async () => {
+  await using _screen = await render(
+    <ComposerContextPermissions
+      environmentId={null}
+      runtimeMode="approval-required"
+      supportedRuntimeModes={["approval-required"]}
+      instanceId={undefined}
+      cwd={null}
+      onRuntimeModeChange={() => {}}
+    />,
+    { router: false },
+  );
+  await expect.element(page.getByRole("button")).not.toBeInTheDocument();
+});
