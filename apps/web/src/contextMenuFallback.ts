@@ -3,6 +3,7 @@ import { msg } from "gt-react";
 
 import { m } from "./i18n/messages";
 import { trackSafePolygon, type SafePolygonSide } from "./lib/safePolygon";
+import { workbenchPortalContainer } from "./workbenchHost";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -737,7 +738,7 @@ export function showContextMenuFallback<T extends string>(
       menu.addEventListener("mousedown", swallowThumbButton);
       menu.addEventListener("mouseup", swallowThumbButton);
 
-      document.body.appendChild(menu);
+      workbenchPortalContainer().appendChild(menu);
       menuStack[level] = menu;
       submenuTriggerStack[level] = parentTrigger;
 

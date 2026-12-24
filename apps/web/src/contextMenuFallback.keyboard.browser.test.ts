@@ -1,4 +1,5 @@
 import { expect, it } from "vite-plus/test";
+import { configureWorkbenchHost } from "./workbenchHost";
 import {
   dismissContextMenu,
   isContextMenuOpen,
@@ -42,6 +43,32 @@ function press(key: string, shiftKey = false) {
 }
 
 const label = () => document.activeElement?.textContent;
+
+const portal = document.createElement("div");
+portal.className = "t3-native-workbench";
+document.body.append(portal);
+configureWorkbenchHost({
+  httpBaseUrl: "http://localhost",
+  wsBaseUrl: "ws://localhost",
+  readBearerToken: async () => "",
+  getPortalContainer: () => portal,
+});
+
+it("mounts the menu and submenu inside the workbench theme scope", async () => {
+  using _fixture = setup();
+  const result = showContextMenuFallback(items);
+  expect(document.querySelector("[data-context-menu]")?.parentElement).toBe(portal);
+  press("End");
+  press("ArrowRight");
+  expect(document.querySelectorAll("[data-context-menu]")).toHaveLength(2);
+  expect(
+    [...document.querySelectorAll("[data-context-menu]")].every(
+      (menu) => menu.parentElement === portal,
+    ),
+  ).toBe(true);
+  dismissContextMenu();
+  await expect(result).resolves.toBeNull();
+});
 
 it("opens and cancels one submenu level at a time, then returns to the thread", async () => {
   using fixture = setup();
