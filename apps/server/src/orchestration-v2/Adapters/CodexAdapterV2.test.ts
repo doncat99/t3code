@@ -64,6 +64,10 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import packageJson from "../../../package.json" with { type: "json" };
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import {
+  MCP_NATIVE_PROJECT_ID_ENV,
+  MCP_NATIVE_THREAD_ID_ENV,
+} from "@t3tools/provider-core/server/mcpSession";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as EffectWorker from "../EffectWorker.ts";
@@ -2773,7 +2777,15 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             },
             {
               name: "managed",
-              transport: { type: "stdio", command: "node", args: [], env: [] },
+              transport: {
+                type: "stdio",
+                command: "node",
+                args: [],
+                env: [
+                  { name: MCP_NATIVE_PROJECT_ID_ENV, value: "native-project", sensitive: false },
+                  { name: MCP_NATIVE_THREAD_ID_ENV, value: `thread-${scenario}`, sensitive: false },
+                ],
+              },
             },
             {
               name: "switched",
@@ -2849,7 +2861,11 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             "mcp_servers.managed": {
               command: "node",
               args: [],
-              env: { T3CODE_THREAD_ID: `thread-${scenario}` },
+              env: {
+                T3CODE_THREAD_ID: `thread-${scenario}`,
+                [MCP_NATIVE_PROJECT_ID_ENV]: "native-project",
+                [MCP_NATIVE_THREAD_ID_ENV]: `thread-${scenario}`,
+              },
             },
             "mcp_servers.switched": { url: "https://example.com/mcp", http_headers: {} },
             "mcp_servers.remote.enabled": false,

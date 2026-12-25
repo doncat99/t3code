@@ -75,19 +75,21 @@ function mcpServersView(servers: { readonly [name: string]: McpServerEntry }) {
     );
   return {
     servers: Object.fromEntries(
-      Object.entries(servers).map(([name, { enabled, transport }]) => [
+      Object.entries(servers).map(([name, { enabled, threadContext, transport }]) => [
         name,
         transport === undefined
-          ? { enabled }
+          ? { enabled, ...(threadContext === undefined ? {} : { threadContext }) }
           : transport.type === "stdio"
             ? {
                 enabled,
+                ...(threadContext === undefined ? {} : { threadContext }),
                 command: transport.command,
                 args: transport.args,
                 env: values(transport.env),
               }
             : {
                 enabled,
+                ...(threadContext === undefined ? {} : { threadContext }),
                 url: transport.url,
                 headers: values(transport.headers),
                 ...(transport.oauth === undefined
@@ -116,6 +118,7 @@ type McpValue =
   | { readonly stored: true };
 interface McpServerInput {
   readonly enabled?: boolean;
+  readonly threadContext?: boolean;
   readonly command?: string;
   readonly args?: ReadonlyArray<string>;
   readonly env?: { readonly [name: string]: McpValue };
@@ -139,6 +142,9 @@ const mcpServerConfig = Effect.fn("EnvironmentToolkit.mcpServerConfig")(function
   }
   if (server.url !== undefined && (server.args !== undefined || server.env !== undefined)) {
     return yield* invalid("`args` and `env` go with `command`.");
+  }
+  if (server.threadContext === true && server.url !== undefined) {
+    return yield* invalid("T3 thread context can only be passed to a local stdio server.");
   }
   if (server.command !== undefined && server.oauth !== undefined) {
     return yield* invalid("`oauth` goes with `url`.");
@@ -222,6 +228,7 @@ const mcpServerConfig = Effect.fn("EnvironmentToolkit.mcpServerConfig")(function
         };
   return {
     enabled: server.enabled ?? true,
+    ...(server.threadContext === undefined ? {} : { threadContext: server.threadContext }),
     transport:
       server.command === undefined
         ? { type: "http" as const, url: server.url!, headers: variables, ...oauth }
@@ -252,7 +259,10 @@ const projectServerEntry = Effect.fn("EnvironmentToolkit.projectServerEntry")(fu
   if (inherited === undefined) {
     return yield* invalid("The environment has no server by that name to switch.");
   }
-  return { enabled: server.enabled ?? true } satisfies McpServerProjectOverride;
+  return {
+    enabled: server.enabled ?? true,
+    ...(server.threadContext === undefined ? {} : { threadContext: server.threadContext }),
+  } satisfies McpServerProjectOverride;
 });
 
 const requireProject = Effect.fn("EnvironmentToolkit.requireProject")(function* (

@@ -8,6 +8,7 @@ import {
   type ResolvedMcpServer,
   type ServerProvider,
   type ServerSettings,
+  type ThreadId,
   type ThreadToolOverrides,
 } from "@t3tools/contracts";
 import {
@@ -17,7 +18,11 @@ import {
 } from "@t3tools/shared/agentTools";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 
-import type { McpProviderSessionTools } from "@t3tools/provider-core/server/mcpSession";
+import {
+  MCP_NATIVE_PROJECT_ID_ENV,
+  MCP_NATIVE_THREAD_ID_ENV,
+  type McpProviderSessionTools,
+} from "@t3tools/provider-core/server/mcpSession";
 
 /**
  * A thread's tools from secret-materialized settings: project overrides, then
@@ -28,6 +33,7 @@ export function resolveAgentTools(
   settings: ServerSettings,
   projectId: ProjectId | null,
   threadOverrides?: ThreadToolOverrides,
+  threadContext?: { readonly projectId: ProjectId; readonly threadId: ThreadId },
 ): McpProviderSessionTools {
   const effective = applyThreadToolOverrides(
     resolveProjectSettings(settings, projectId).settings,
@@ -35,7 +41,27 @@ export function resolveAgentTools(
   );
   const servers: ResolvedMcpServer[] = Object.entries(effective.mcpServers)
     .filter(([, server]) => server.enabled)
-    .map(([name, server]) => ({ name, transport: server.transport }))
+    .flatMap(([name, server]): ReadonlyArray<ResolvedMcpServer> => {
+      if (!server.threadContext) return [{ name, transport: server.transport }];
+      if (!threadContext || server.transport.type !== "stdio") return [];
+      const env = server.transport.env.filter(
+        (variable) =>
+          variable.name !== MCP_NATIVE_PROJECT_ID_ENV && variable.name !== MCP_NATIVE_THREAD_ID_ENV,
+      );
+      return [
+        {
+          name,
+          transport: {
+            ...server.transport,
+            env: [
+              ...env,
+              { name: MCP_NATIVE_PROJECT_ID_ENV, value: threadContext.projectId, sensitive: false },
+              { name: MCP_NATIVE_THREAD_ID_ENV, value: threadContext.threadId, sensitive: false },
+            ],
+          },
+        },
+      ];
+    })
     .toSorted((left, right) => left.name.localeCompare(right.name));
   // A server T3 itself gives the agent has its own switch; the list only reaches the agent's own.
   const agentServersOff = settings.disabledAgentMcpServers.filter(

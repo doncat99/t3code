@@ -2,6 +2,7 @@ import {
   DEFAULT_SERVER_SETTINGS,
   ProjectId,
   ProviderInstanceId,
+  ThreadId,
   type ServerProvider,
   type ServerSettings,
 } from "@t3tools/contracts";
@@ -9,6 +10,10 @@ import { isAgentMcpServerOff } from "@t3tools/shared/agentTools";
 import { describe, expect, it } from "vite-plus/test";
 
 import { listAgentTools, resolveAgentTools } from "./resolveAgentTools.ts";
+import {
+  MCP_NATIVE_PROJECT_ID_ENV,
+  MCP_NATIVE_THREAD_ID_ENV,
+} from "@t3tools/provider-core/server/mcpSession";
 
 const projectId = ProjectId.make("project-a");
 const claude = ProviderInstanceId.make("claudeAgent");
@@ -104,5 +109,77 @@ describe("resolveAgentTools", () => {
     expect(["figma", "docs", "tracker"].filter((name) => isAgentMcpServerOff(off, name))).toEqual([
       "figma",
     ]);
+  });
+
+  it("injects the actual native Project and thread only into opted-in stdio sessions", () => {
+    const configured = {
+      ...settings,
+      mcpServers: {
+        ...settings.mcpServers,
+        ontoscience: {
+          enabled: true,
+          threadContext: true,
+          transport: {
+            type: "stdio" as const,
+            command: "os",
+            args: ["mcp"],
+            env: [
+              { name: MCP_NATIVE_PROJECT_ID_ENV, value: "caller-project", sensitive: false },
+              { name: MCP_NATIVE_THREAD_ID_ENV, value: "caller-thread", sensitive: false },
+            ],
+          },
+        },
+      },
+    } satisfies ServerSettings;
+    const first = resolveAgentTools(configured, projectId, undefined, {
+      projectId,
+      threadId: ThreadId.make("thread-one"),
+    }).servers.find((server) => server.name === "ontoscience");
+    const second = resolveAgentTools(configured, projectId, undefined, {
+      projectId,
+      threadId: ThreadId.make("thread-two"),
+    }).servers.find((server) => server.name === "ontoscience");
+    expect(first?.transport).toMatchObject({
+      type: "stdio",
+      env: [
+        { name: MCP_NATIVE_PROJECT_ID_ENV, value: projectId, sensitive: false },
+        { name: MCP_NATIVE_THREAD_ID_ENV, value: "thread-one", sensitive: false },
+      ],
+    });
+    expect(second?.transport).toMatchObject({
+      type: "stdio",
+      env: [
+        { name: MCP_NATIVE_PROJECT_ID_ENV, value: projectId, sensitive: false },
+        { name: MCP_NATIVE_THREAD_ID_ENV, value: "thread-two", sensitive: false },
+      ],
+    });
+  });
+
+  it("fails closed for opted-in MCP servers without identity or on HTTP transport", () => {
+    const configured = {
+      ...settings,
+      mcpServers: {
+        ...settings.mcpServers,
+        ontoscience: {
+          enabled: true,
+          threadContext: true,
+          transport: { type: "stdio" as const, command: "os", args: [], env: [] },
+        },
+        remote: {
+          enabled: true,
+          threadContext: true,
+          transport: { type: "http" as const, url: "https://example.test/mcp", headers: [] },
+        },
+      },
+    } satisfies ServerSettings;
+    expect(
+      resolveAgentTools(configured, projectId).servers.map((server) => server.name),
+    ).not.toContain("ontoscience");
+    expect(
+      resolveAgentTools(configured, projectId, undefined, {
+        projectId,
+        threadId: ThreadId.make("thread-one"),
+      }).servers.map((server) => server.name),
+    ).not.toContain("remote");
   });
 });

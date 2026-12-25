@@ -632,7 +632,12 @@ export const layerWithOptions = (
                   // Project tool settings are keyed by id, so they apply without the project.
                   tools: yield* withEnvironmentReferences(
                     threadId,
-                    resolveAgentTools(settings, thread.projectId, thread.toolOverrides),
+                    resolveAgentTools(
+                      settings,
+                      thread.projectId,
+                      thread.toolOverrides,
+                      thread.projectId ? { projectId: thread.projectId, threadId } : undefined,
+                    ),
                   ),
                 };
             }
@@ -643,7 +648,12 @@ export const layerWithOptions = (
               device: settings.enableDeviceSupport && effective.enableAgentDeviceAccess,
               tools: yield* withEnvironmentReferences(
                 threadId,
-                resolveAgentTools(settings, thread.projectId, thread.toolOverrides),
+                resolveAgentTools(
+                  settings,
+                  thread.projectId,
+                  thread.toolOverrides,
+                  thread.projectId ? { projectId: thread.projectId, threadId } : undefined,
+                ),
               ),
             };
           }).pipe(

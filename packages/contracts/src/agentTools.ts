@@ -106,6 +106,8 @@ export type McpServerTransport = typeof McpServerTransport.Type;
 
 export const McpServerConfig = Schema.Struct({
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Pass T3's native Project/thread identity to this local stdio server for this provider session. */
+  threadContext: Schema.optionalKey(Schema.Boolean),
   transport: McpServerTransport,
 });
 export type McpServerConfig = typeof McpServerConfig.Type;
@@ -117,6 +119,7 @@ export type McpServerConfig = typeof McpServerConfig.Type;
  */
 export const McpServerProjectOverride = Schema.Struct({
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  threadContext: Schema.optionalKey(Schema.Boolean),
   transport: Schema.optionalKey(McpServerTransport),
 });
 export type McpServerProjectOverride = typeof McpServerProjectOverride.Type;
