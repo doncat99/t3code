@@ -42,6 +42,7 @@ export interface UsageAccessPrompt {
   readonly environmentLabel: string;
   readonly instanceId: ProviderInstanceId;
   readonly driver: ProviderDriverKind;
+  readonly access?: ProviderUsageAccess;
 }
 
 const promptKey = (prompt: UsageAccessPrompt) => `${prompt.environmentId}\0${prompt.instanceId}`;
@@ -55,7 +56,9 @@ function useUsageAccessChoices(prompts: readonly UsageAccessPrompt[], onAnswered
   const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
     reportFailure: false,
   });
-  const [declined, setDeclined] = useState<ReadonlySet<string>>(() => new Set());
+  const [declined, setDeclined] = useState<ReadonlySet<string>>(
+    () => new Set(prompts.filter((prompt) => prompt.access === "denied").map(promptKey)),
+  );
   const [saving, setSaving] = useState(false);
 
   const toggle = (prompt: UsageAccessPrompt, checked: boolean) =>
@@ -223,7 +226,27 @@ function UsageAccessIntro() {
   return <T>T3 Code reads these from each agent, system-wide. Pick which agents to allow.</T>;
 }
 
-function UsageAccessActions({ choices }: { readonly choices: UsageAccessChoices }) {
+function UsageAccessActions({
+  choices,
+  manage,
+  onCancel,
+}: {
+  readonly choices: UsageAccessChoices;
+  readonly manage?: boolean;
+  readonly onCancel?: () => void;
+}) {
+  if (manage) {
+    return (
+      <>
+        <Button variant="outline" disabled={choices.saving} onClick={onCancel}>
+          <T>Cancel</T>
+        </Button>
+        <Button disabled={choices.saving} onClick={() => void choices.answer(true)}>
+          <T>Save</T>
+        </Button>
+      </>
+    );
+  }
   return (
     <>
       <Button
@@ -280,20 +303,24 @@ export function UsageAccessQuestion({
 export function UsageAccessDialog({
   prompts,
   onOpenChange,
+  manage = false,
 }: {
   readonly prompts: readonly UsageAccessPrompt[];
   readonly onOpenChange: (open: boolean) => void;
+  readonly manage?: boolean;
 }) {
   const choices = useUsageAccessChoices(prompts, () => onOpenChange(false));
   return (
     <Dialog open onOpenChange={onOpenChange}>
       <DialogPopup className="max-w-md">
         <DialogHeader>
-          <DialogTitle>
-            <UsageAccessTitle />
-          </DialogTitle>
+          <DialogTitle>{manage ? <T>Usage access</T> : <UsageAccessTitle />}</DialogTitle>
           <DialogDescription>
-            <UsageAccessIntro />
+            {manage ? (
+              <T>Choose which agent histories OntoScience can read for usage.</T>
+            ) : (
+              <UsageAccessIntro />
+            )}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
@@ -305,7 +332,11 @@ export function UsageAccessDialog({
           />
         </DialogPanel>
         <DialogFooter>
-          <UsageAccessActions choices={choices} />
+          <UsageAccessActions
+            choices={choices}
+            manage={manage}
+            onCancel={() => onOpenChange(false)}
+          />
         </DialogFooter>
       </DialogPopup>
     </Dialog>

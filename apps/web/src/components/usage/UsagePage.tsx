@@ -6,11 +6,20 @@ import type { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { Atom } from "effect/reactivity";
 import {
   USAGE_CONTRACT_VERSION,
+  AuthProvidersManageScope,
+  HOSTED_DEFAULT_INSTANCE_ID,
+  HOSTED_CLAUDE_INSTANCE_ID,
   type EnvironmentId,
   type UsageProviderKind,
   type UsageSummaryInput,
 } from "@t3tools/contracts";
-import { CircleAlertIcon, ChevronDownIcon, InfoIcon, SlidersHorizontalIcon } from "lucide-react";
+import {
+  CircleAlertIcon,
+  ChevronDownIcon,
+  InfoIcon,
+  ShieldCheckIcon,
+  SlidersHorizontalIcon,
+} from "lucide-react";
 import { T, useGT, useLocale, useMessages, Var, plural, part } from "gt-react";
 import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
@@ -84,7 +93,12 @@ import {
   WorkspaceBreadcrumbText,
 } from "../WorkspaceBreadcrumb";
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
-import { UsageAccessQuestion, type UsageAccessPrompt } from "./UsageAccessDialog";
+import {
+  UsageAccessDialog,
+  UsageAccessQuestion,
+  type UsageAccessPrompt,
+} from "./UsageAccessDialog";
+import { readEnvironmentScope } from "../../state/session";
 import { UsageLimitsSection } from "./UsageLimits";
 import { UsagePriceOverrides } from "./UsagePriceOverrides";
 import { UsageProviderChart } from "./UsageProviderChart";
@@ -213,6 +227,7 @@ export function UsagePage() {
   const refreshingRef = useRef(false);
   const modalActionsRef = useRef<DialogPrimitive.Root.Actions | null>(null);
   const [priceDialog, setPriceDialog] = useState<{ readonly model?: string } | null>(null);
+  const [accessDialogOpen, setAccessDialogOpen] = useState(false);
   const [selectedEnvironmentIds, setSelectedEnvironmentIds] =
     useState<ReadonlySet<EnvironmentId> | null>(null);
   const hiddenProviders = new Set(preferences.hiddenProviders);
@@ -247,6 +262,27 @@ export function UsagePage() {
       driver: request.driver,
     })),
   );
+  const managedAccessPrompts: UsageAccessPrompt[] = selectedEnvironments.flatMap((environment) => {
+    if (!readEnvironmentScope(environment.environmentId, AuthProvidersManageScope)) return [];
+    const config = presentationsWithProviders.get(environment.environmentId)?.serverConfig;
+    if (!config) return [];
+    return config.providers
+      .filter(
+        (provider) =>
+          provider.enabled &&
+          (provider.instanceId === HOSTED_DEFAULT_INSTANCE_ID ||
+            provider.instanceId === HOSTED_CLAUDE_INSTANCE_ID),
+      )
+      .map((provider) => ({
+        environmentId: environment.environmentId,
+        environmentLabel: environment.label,
+        instanceId: provider.instanceId,
+        driver: provider.driver,
+        ...(config.settings.managedUsageAccess[provider.instanceId] === undefined
+          ? {}
+          : { access: config.settings.managedUsageAccess[provider.instanceId] }),
+      }));
+  });
 
   const canReadDiagnostics = selectedEnvironments.some(
     (environment) => environment.canReadDiagnostics,
@@ -537,6 +573,17 @@ export function UsagePage() {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <header className="@container/usage-header flex min-h-12 shrink-0 items-center gap-1 border-b ps-5 pe-2">
           {topbarContent}
+          {!showingLimits && managedAccessPrompts.length > 0 ? (
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={gt`Manage usage access`}
+              title={gt`Manage usage access`}
+              onClick={() => setAccessDialogOpen(true)}
+            >
+              <ShieldCheckIcon />
+            </Button>
+          ) : null}
           <AppRouteModalClose />
         </header>
 
@@ -615,6 +662,13 @@ export function UsagePage() {
           onOpenChange={(open) => {
             if (!open) setPriceDialog(null);
           }}
+        />
+      ) : null}
+      {accessDialogOpen && managedAccessPrompts.length > 0 ? (
+        <UsageAccessDialog
+          manage
+          prompts={managedAccessPrompts}
+          onOpenChange={setAccessDialogOpen}
         />
       ) : null}
     </AppRouteModal>

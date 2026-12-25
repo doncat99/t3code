@@ -41,7 +41,11 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
 }));
 
 import { appAtomRegistry } from "../../rpc/atomRegistry";
-import { UsageAccessQuestion, type UsageAccessPrompt } from "./UsageAccessDialog";
+import {
+  UsageAccessDialog,
+  UsageAccessQuestion,
+  type UsageAccessPrompt,
+} from "./UsageAccessDialog";
 
 const environmentId = EnvironmentId.make("primary");
 const prompt = (driver: string): UsageAccessPrompt => ({
@@ -97,6 +101,36 @@ it("keeps managed usage grants separate from provider instances and shows the ho
   expect(state.updateSettings.mock.calls[0]?.[0]).toEqual({
     environmentId,
     input: { patch: { managedUsageAccess: { hostClaude: "allowed" } } },
+  });
+  expect(state.mutateProviderInstance).not.toHaveBeenCalled();
+});
+
+it("reopens a denied managed grant for review and saves its current choice", async () => {
+  state.config = Atom.make({
+    settings: { providerInstances: { hostClaude: { driver: "claudeAgent" } } },
+  });
+  state.mutateProviderInstance.mockReset();
+  state.updateSettings.mockReset().mockResolvedValue(AsyncResult.success(undefined));
+  await using screen = await render(
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <UsageAccessDialog
+        manage
+        prompts={[
+          {
+            ...prompt("claudeAgent"),
+            instanceId: ProviderInstanceId.make("hostClaude"),
+            access: "denied",
+          },
+        ]}
+        onOpenChange={() => {}}
+      />
+    </RegistryContext.Provider>,
+  );
+  await expect.element(screen.getByRole("switch", { name: "OntoScience" })).not.toBeChecked();
+  await screen.getByRole("button", { name: "Save", exact: true }).click();
+  await vi.waitFor(() => expect(state.updateSettings).toHaveBeenCalledTimes(1));
+  expect(state.updateSettings.mock.calls[0]?.[0].input.patch.managedUsageAccess).toEqual({
+    hostClaude: "denied",
   });
   expect(state.mutateProviderInstance).not.toHaveBeenCalled();
 });
