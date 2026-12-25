@@ -33,7 +33,11 @@ import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { ServerConfig } from "../../config.ts";
 import { resolveAttachmentPath } from "../../attachmentStore.ts";
 
-import { streamHostProviderChat, type HostProviderChatMessage } from "../HostProviderExecution.ts";
+import {
+  callHostBusinessTool,
+  streamHostProviderChat,
+  type HostProviderChatMessage,
+} from "../HostProviderExecution.ts";
 
 const DRIVER = ProviderDriverKind.make("ontoscience");
 const CAPABILITIES = {
@@ -622,29 +626,30 @@ export const makeOntoScienceAdapterV2 = Effect.fn("makeOntoScienceAdapterV2")(fu
           const reasoningBase = itemBase("reasoning:" + nativeTurnId);
           const effect = Effect.gen(function* () {
             const config = yield* mcpSessions.read(turn.threadId);
-            const client = config
-              ? yield* McpClient.make({
-                  name: "ontoscience-chat",
-                  version: "1",
-                  capabilities: { elicitation: { form: {} } },
-                  discoveryLimits: { maxItems: 256, maxPages: 16 },
-                }).pipe(
-                  Effect.provideServiceEffect(
-                    McpClient.Transport,
-                    McpClient.http({
-                      url: config.endpoint,
-                      protocol: McpProtocol.v2026_07_28,
-                      headers: { Authorization: config.authorizationHeader },
-                      maxMessageBytes: 4 * 1024 * 1024,
-                    }),
-                  ),
-                  Effect.catch(() =>
-                    Effect.logWarning("OntoScience MCP connection is unavailable", {
-                      attemptId: turn.attemptId,
-                    }).pipe(Effect.as(undefined)),
-                  ),
-                )
-              : undefined;
+            const client =
+              config && execution.businessTools === undefined
+                ? yield* McpClient.make({
+                    name: "ontoscience-chat",
+                    version: "1",
+                    capabilities: { elicitation: { form: {} } },
+                    discoveryLimits: { maxItems: 256, maxPages: 16 },
+                  }).pipe(
+                    Effect.provideServiceEffect(
+                      McpClient.Transport,
+                      McpClient.http({
+                        url: config.endpoint,
+                        protocol: McpProtocol.v2026_07_28,
+                        headers: { Authorization: config.authorizationHeader },
+                        maxMessageBytes: 4 * 1024 * 1024,
+                      }),
+                    ),
+                    Effect.catch(() =>
+                      Effect.logWarning("OntoScience MCP connection is unavailable", {
+                        attemptId: turn.attemptId,
+                      }).pipe(Effect.as(undefined)),
+                    ),
+                  )
+                : undefined;
             const tools = client
               ? yield* client.listTools().pipe(
                   Effect.catch(() =>
@@ -655,6 +660,9 @@ export const makeOntoScienceAdapterV2 = Effect.fn("makeOntoScienceAdapterV2")(fu
                 )
               : [];
             const toolMap = new Map(tools.map((tool, index) => ["tool_" + index, tool]));
+            const hostToolMap = new Map(
+              execution.businessTools?.catalog.map((tool, index) => ["host_" + index, tool]) ?? [],
+            );
             let totalInputTokens = 0;
             let totalOutputTokens = 0;
             let priorText = "";
@@ -665,7 +673,7 @@ export const makeOntoScienceAdapterV2 = Effect.fn("makeOntoScienceAdapterV2")(fu
                   streamHostProviderChat({
                     execution,
                     messages: requestMessages,
-                    tools: [...toolMap].map(([name, tool]) => ({
+                    tools: [...toolMap, ...hostToolMap].map(([name, tool]) => ({
                       type: "function",
                       function: {
                         name,
@@ -729,8 +737,10 @@ export const makeOntoScienceAdapterV2 = Effect.fn("makeOntoScienceAdapterV2")(fu
                 tool_calls: result.toolCalls,
               });
               for (const call of result.toolCalls) {
-                const tool = toolMap.get(call.function.name);
-                if (!tool || !client)
+                const mcpTool = toolMap.get(call.function.name);
+                const hostTool = hostToolMap.get(call.function.name);
+                const tool = hostTool ?? mcpTool;
+                if (!tool || (!hostTool && !client))
                   return yield* protocolError(
                     "Model requested a tool outside this thread's catalog",
                   );
@@ -777,12 +787,25 @@ export const makeOntoScienceAdapterV2 = Effect.fn("makeOntoScienceAdapterV2")(fu
                   turnItem: { ...toolItem, status: "running" },
                 });
                 const output = yield* Effect.gen(function* () {
+                  if (hostTool)
+                    return yield* Effect.tryPromise({
+                      try: (signal) =>
+                        callHostBusinessTool({
+                          execution,
+                          toolCallId: call.id,
+                          name: hostTool.name,
+                          arguments: toolArguments,
+                          signal,
+                        }),
+                      catch: (cause) => protocolError("Host business operation failed", cause),
+                    });
+                  if (!client || !mcpTool) return yield* protocolError("MCP tool is unavailable");
                   let inputResponses: Record<string, McpSchema.McpInputResponse> | undefined;
                   let requestState: string | undefined;
                   for (let question = 0; question < 8; question++) {
                     const called = yield* client
                       .callTool({
-                        tool,
+                        tool: mcpTool,
                         arguments: toolArguments,
                         inputResponses,
                         requestState,

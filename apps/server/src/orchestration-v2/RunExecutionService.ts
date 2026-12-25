@@ -703,13 +703,7 @@ export interface RunExecutionServiceV2StartRootRunInput {
   readonly providerThread: OrchestrationV2ProviderThread;
   readonly attempt: OrchestrationV2RunAttempt;
   readonly attemptId: RunAttemptId;
-  readonly hostProviderExecution?: {
-    readonly attemptId: RunAttemptId;
-    readonly provider: "claude" | "codex" | "ontoscience";
-    readonly endpoint: string;
-    readonly apiKey: string;
-    readonly model: string;
-  };
+  readonly hostProviderExecution?: ProviderAdapter.ProviderAdapterV2TurnInput["hostProviderExecution"];
   /** Waits for a baseline started with `forkBaseline`; without it the run captures one itself. */
   readonly baseline?: Effect.Effect<void>;
   readonly providerTurnOrdinal: number;

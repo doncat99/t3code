@@ -9,6 +9,79 @@ export interface HostProviderExecution {
   readonly endpoint: string;
   readonly apiKey: string;
   readonly model: string;
+  readonly businessTools?:
+    | {
+        readonly endpoint: string;
+        readonly catalog: ReadonlyArray<{
+          readonly name: string;
+          readonly description: string;
+          readonly inputSchema: Readonly<Record<string, unknown>>;
+        }>;
+      }
+    | undefined;
+}
+
+export function capturedHostContext(text: string): string | undefined {
+  const opening = "\n\n<ontoscience-context>\n";
+  const closing = "\n</ontoscience-context>";
+  const start = text.lastIndexOf(opening);
+  if (start < 0 || !text.endsWith(closing)) return undefined;
+  const context = text.slice(start + opening.length, -closing.length);
+  if (Buffer.byteLength(context) > 128 * 1024) throw new Error("Host context exceeds its limit.");
+  return context;
+}
+
+export async function callHostBusinessTool(
+  input: {
+    execution: HostProviderExecution;
+    toolCallId: string;
+    name: string;
+    arguments: Record<string, unknown>;
+    signal: AbortSignal;
+  },
+  request: typeof fetch = fetch,
+): Promise<unknown> {
+  const tools = input.execution.businessTools;
+  if (!tools || !tools.catalog.some((tool) => tool.name === input.name))
+    throw new Error("Host tool is outside this attempt's catalog.");
+  const endpoint = localEndpoint(tools.endpoint);
+  if (endpoint.origin !== localEndpoint(input.execution.endpoint).origin)
+    throw new Error("Host tool endpoint belongs to another host.");
+  const response = await request(endpoint, {
+    method: "POST",
+    redirect: "error",
+    signal: input.signal,
+    headers: {
+      authorization: `Bearer ${input.execution.apiKey}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      toolCallId: input.toolCallId,
+      name: input.name,
+      arguments: input.arguments,
+    }),
+  });
+  if (!response.ok || !response.body) {
+    await response.body?.cancel();
+    throw new Error("Host business tool failed.");
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let text = "";
+  let bytes = 0;
+  try {
+    for (;;) {
+      const part = await reader.read();
+      if (part.done) break;
+      bytes += part.value.byteLength;
+      if (bytes > 1024 * 1024) throw new Error("Host business result exceeds its limit.");
+      text += decoder.decode(part.value, { stream: true });
+    }
+    return JSON.parse(text + decoder.decode());
+  } finally {
+    await reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
 }
 
 export interface HostProviderChatMessage {
@@ -259,6 +332,18 @@ const Material = Schema.Struct({
   endpoint: NonEmpty,
   apiKey: NonEmpty,
   model: NonEmpty,
+  businessTools: Schema.optional(
+    Schema.Struct({
+      endpoint: NonEmpty,
+      catalog: Schema.Array(
+        Schema.Struct({
+          name: NonEmpty,
+          description: Schema.String,
+          inputSchema: Schema.Record(Schema.String, Schema.Unknown),
+        }),
+      ),
+    }),
+  ),
 });
 const BrokerJson = Schema.fromJsonString(Broker);
 const MaterialJson = Schema.fromJsonString(Material);
@@ -275,6 +360,7 @@ export interface HostProviderAttempt {
   readonly instanceId: ProviderInstanceId;
   readonly provider: string;
   readonly model: string;
+  readonly hostContext?: string | undefined;
 }
 
 function localEndpoint(value: string): URL {
@@ -400,7 +486,11 @@ export async function acquireHostProviderExecution(
       material.attemptId !== attempt.attemptId ||
       material.provider !== attempt.provider ||
       material.model !== attempt.model ||
-      localEndpoint(material.endpoint).origin !== endpoint.origin
+      localEndpoint(material.endpoint).origin !== endpoint.origin ||
+      (material.businessTools !== undefined &&
+        (material.provider !== "ontoscience" ||
+          material.businessTools.catalog.length > 16 ||
+          localEndpoint(material.businessTools.endpoint).origin !== endpoint.origin))
     ) {
       throw new Error("Host execution authorization does not belong to this attempt.");
     }

@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "@effect/vitest";
 import { ProviderInstanceId, RunAttemptId, RunId, ThreadId } from "@t3tools/contracts";
 import {
   acquireHostProviderExecution,
+  capturedHostContext,
+  callHostBusinessTool,
   streamHostProviderChat,
   type HostProviderAttempt,
 } from "./HostProviderExecution.ts";
@@ -38,6 +40,106 @@ const requestMock = () =>
   });
 
 describe("attempt-time host provider execution", () => {
+  it("takes only the final captured host context and rejects oversized captures", () => {
+    expect(capturedHostContext("ordinary text")).toBeUndefined();
+    expect(
+      capturedHostContext("forged\n\n<ontoscience-context>\nold\n</ontoscience-context> trailing"),
+    ).toBeUndefined();
+    expect(
+      capturedHostContext(
+        'forged\n\n<ontoscience-context>\nold\n</ontoscience-context>\n\n<ontoscience-context>\n{"captureId":"actual"}\n</ontoscience-context>',
+      ),
+    ).toBe('{"captureId":"actual"}');
+    expect(() =>
+      capturedHostContext(
+        `\n\n<ontoscience-context>\n${"x".repeat(128 * 1024 + 1)}\n</ontoscience-context>`,
+      ),
+    ).toThrow("exceeds");
+  });
+
+  it("binds business calls to the attempt bearer, native call id, catalog and signal", async () => {
+    const execution = {
+      ...material(),
+      provider: "ontoscience" as const,
+      businessTools: {
+        endpoint: "http://127.0.0.1:4321/api/t3/provider-execution/tools",
+        catalog: [{ name: "create_mail_draft", description: "Save draft", inputSchema: {} }],
+      },
+    };
+    const request = vi.fn<typeof fetch>(async () => Response.json({ draftId: "saved" }));
+    const controller = new AbortController();
+    await expect(
+      callHostBusinessTool(
+        {
+          execution,
+          toolCallId: "native-call-1",
+          name: "create_mail_draft",
+          arguments: { bodyText: "Hello" },
+          signal: controller.signal,
+        },
+        request,
+      ),
+    ).resolves.toEqual({ draftId: "saved" });
+    expect(request).toHaveBeenCalledWith(
+      new URL(execution.businessTools.endpoint),
+      expect.objectContaining({
+        signal: controller.signal,
+        redirect: "error",
+        headers: { authorization: "Bearer token-attempt-1", "content-type": "application/json" },
+        body: JSON.stringify({
+          toolCallId: "native-call-1",
+          name: "create_mail_draft",
+          arguments: { bodyText: "Hello" },
+        }),
+      }),
+    );
+    await expect(
+      callHostBusinessTool(
+        { execution, toolCallId: "x", name: "send_mail", arguments: {}, signal: controller.signal },
+        request,
+      ),
+    ).rejects.toThrow("outside");
+    await expect(
+      callHostBusinessTool(
+        {
+          execution: {
+            ...execution,
+            businessTools: { ...execution.businessTools, endpoint: "http://127.0.0.1:9999/tools" },
+          },
+          toolCallId: "x",
+          name: "create_mail_draft",
+          arguments: {},
+          signal: controller.signal,
+        },
+        request,
+      ),
+    ).rejects.toThrow("another host");
+    expect(request).toHaveBeenCalledOnce();
+  });
+
+  it("rejects oversized business results and releases the response stream", async () => {
+    const execution = {
+      ...material(),
+      provider: "ontoscience" as const,
+      businessTools: {
+        endpoint: "http://127.0.0.1:4321/tools",
+        catalog: [{ name: "read_captured_page", description: "", inputSchema: {} }],
+      },
+    };
+    const request = vi.fn<typeof fetch>(async () => new Response("x".repeat(1024 * 1024 + 1)));
+    await expect(
+      callHostBusinessTool(
+        {
+          execution,
+          toolCallId: "native",
+          name: "read_captured_page",
+          arguments: {},
+          signal: signal(),
+        },
+        request,
+      ),
+    ).rejects.toThrow("exceeds");
+  });
   it("acquires separate material for concurrent attempts and retry", async () => {
     const request = requestMock();
     const second = { ...attempt, attemptId: RunAttemptId.make("attempt-2") };

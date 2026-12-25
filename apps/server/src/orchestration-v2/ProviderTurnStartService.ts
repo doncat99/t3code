@@ -91,7 +91,7 @@ import { restartSteerPrompt } from "./restartSteerPrompt.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
-import { acquireHostProviderExecution } from "./HostProviderExecution.ts";
+import { acquireHostProviderExecution, capturedHostContext } from "./HostProviderExecution.ts";
 import { CODEX_DRIVER_KIND } from "./Adapters/CodexAdapterV2.ts";
 import {
   ContextHandoffBackgroundWorkError,
@@ -1564,6 +1564,9 @@ export const layer: Layer.Layer<
                                 instanceId: run.modelSelection.instanceId,
                                 provider: hostedProvider!,
                                 model: run.modelSelection.model,
+                                ...(message
+                                  ? { hostContext: capturedHostContext(message.text) }
+                                  : {}),
                               },
                               signal,
                             ),

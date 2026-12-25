@@ -612,6 +612,16 @@ export interface ProviderAdapterV2TurnInput {
     readonly endpoint: string;
     readonly apiKey: string;
     readonly model: string;
+    readonly businessTools?:
+      | {
+          readonly endpoint: string;
+          readonly catalog: ReadonlyArray<{
+            readonly name: string;
+            readonly description: string;
+            readonly inputSchema: Readonly<Record<string, unknown>>;
+          }>;
+        }
+      | undefined;
   };
   readonly rootNodeId: NodeId;
   readonly providerThread: OrchestrationV2ProviderThread;

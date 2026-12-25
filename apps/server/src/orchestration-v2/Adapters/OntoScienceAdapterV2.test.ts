@@ -343,9 +343,9 @@ describe("OntoScience MCP input", () => {
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 
-  it.live(
-    "maps streamed MCP tool calls through T3 tool events and back into the next request",
-    () =>
+  it.live.each([false, true])(
+    "maps streamed tools through native events (business=%s)",
+    (business) =>
       Effect.gen(function* () {
         const instanceId = ProviderInstanceId.make("hostOntoScience");
         const threadId = ThreadId.make("thread-ontoscience-tool");
@@ -358,6 +358,7 @@ describe("OntoScience MCP input", () => {
         });
         const modelRequests: Array<Record<string, unknown>> = [];
         const mcpMethods: string[] = [];
+        const hostCalls: Array<Record<string, unknown>> = [];
         const originalFetch = globalThis.fetch;
         vi.stubGlobal("fetch", async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
           const request = input instanceof Request ? input : new Request(input, init);
@@ -373,7 +374,7 @@ describe("OntoScience MCP input", () => {
                       id: "call-1",
                       type: "function",
                       function: {
-                        name: "tool_0",
+                        name: business ? "host_0" : "tool_0",
                         arguments: JSON.stringify({ query: "model bank" }),
                       },
                     },
@@ -386,6 +387,11 @@ describe("OntoScience MCP input", () => {
             return new Response("data: " + frame + "\n\ndata: [DONE]\n\n", {
               headers: { "content-type": "text/event-stream" },
             });
+          }
+          if (request.url.endsWith("/business-tools")) {
+            expect(request.headers.get("authorization")).toBe("Bearer ephemeral-test-grant");
+            hostCalls.push((await request.json()) as Record<string, unknown>);
+            return Response.json({ matches: ["doc-1"] });
           }
           if (!request.url.endsWith("/mcp")) throw new Error("Unexpected test request");
           const rpc = (await request.json()) as { id?: string | number; method: string };
@@ -468,6 +474,23 @@ describe("OntoScience MCP input", () => {
               endpoint: "http://127.0.0.1:4321/api/ontoscience-default/v1",
               apiKey: "ephemeral-test-grant",
               model: selection.model,
+              ...(business
+                ? {
+                    businessTools: {
+                      endpoint: "http://127.0.0.1:4321/business-tools",
+                      catalog: [
+                        {
+                          name: "search_docs",
+                          description: "Scoped search",
+                          inputSchema: {
+                            type: "object",
+                            properties: { query: { type: "string" } },
+                          },
+                        },
+                      ],
+                    },
+                  }
+                : {}),
             },
           });
           const events = yield* session.events.pipe(
@@ -492,11 +515,21 @@ describe("OntoScience MCP input", () => {
           expect(Array.from(events)).toContainEqual(
             expect.objectContaining({ type: "turn.terminal", status: "completed" }),
           );
-          expect(mcpMethods).toContain("tools/list");
-          expect(mcpMethods).toContain("tools/call");
+          if (business) {
+            expect(mcpMethods).toEqual([]);
+            expect(hostCalls).toEqual([
+              { toolCallId: "call-1", name: "search_docs", arguments: { query: "model bank" } },
+            ]);
+          } else {
+            expect(mcpMethods).toContain("tools/list");
+            expect(mcpMethods).toContain("tools/call");
+            expect(hostCalls).toEqual([]);
+          }
           expect(modelRequests).toHaveLength(2);
           expect(modelRequests[0]?.tools).toHaveLength(1);
-          expect(modelRequests[0]?.tools).toMatchObject([{ function: { name: "tool_0" } }]);
+          expect(modelRequests[0]?.tools).toMatchObject([
+            { function: { name: business ? "host_0" : "tool_0" } },
+          ]);
           expect(modelRequests[1]?.messages).toEqual(
             expect.arrayContaining([
               expect.objectContaining({ role: "tool", tool_call_id: "call-1" }),
