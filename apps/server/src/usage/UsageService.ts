@@ -3,6 +3,7 @@ import * as NodeCrypto from "node:crypto";
 import {
   defaultInstanceIdForDriver,
   providerInstanceConfigEnabledFlag,
+  providerUsageAccess,
   type ProviderInstanceConfig,
   ProviderInstanceId,
   resolveProviderInstanceEnabled,
@@ -697,11 +698,11 @@ export const make = Effect.gen(function* () {
     const decodeConfig = Schema.decodeUnknownOption(driver.configSchema);
     return yield* Effect.forEach(
       entries.filter(
-        ([, instance]) =>
+        ([id, instance]) =>
           resolveProviderInstanceEnabled(instance) &&
           (access === "allowed"
-            ? instance.usageAccess === "allowed"
-            : instance.usageAccess === undefined),
+            ? providerUsageAccess(settings, id) === "allowed"
+            : providerUsageAccess(settings, id) === undefined),
       ),
       Effect.fnUntraced(function* ([id, instance]) {
         const instanceConfig: ProviderUsageInstance<Config> = {
@@ -908,6 +909,7 @@ export const make = Effect.gen(function* () {
     usageHistoryRetentionDays: settings.usageHistoryRetentionDays,
     usagePriceOverrides: settings.usagePriceOverrides,
     usageModelAliases: settings.usageModelAliases,
+    managedUsageAccess: settings.managedUsageAccess,
     providerInstances: Object.entries(settings.providerInstances)
       .map(([id, instance]) => {
         const instanceConfig =
@@ -955,7 +957,7 @@ export const make = Effect.gen(function* () {
           instance.driver === "grok"
             ? grokInstanceEnabled(instance)
             : resolveProviderInstanceEnabled(instance),
-          instance.usageAccess ?? null,
+          providerUsageAccess(settings, id) ?? null,
           typeof instanceConfig?.["setupMode"] === "string" ? instanceConfig["setupMode"] : null,
           typeof instanceConfig?.["homePath"] === "string" ? instanceConfig["homePath"] : null,
           typeof instanceConfig?.["binaryPath"] === "string" ? instanceConfig["binaryPath"] : null,

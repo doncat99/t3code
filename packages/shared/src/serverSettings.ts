@@ -421,6 +421,7 @@ export function applyServerSettingsPatch(
     sourceControlHosts: sourceControlHostsPatch,
     usagePriceOverrides: usagePriceOverridesPatch,
     usageModelAliases: usageModelAliasesPatch,
+    managedUsageAccess: managedUsageAccessPatch,
     mcpServers: mcpServersPatch,
     removeProjectMcpServer,
     setAgentMcpServerOff,
@@ -679,6 +680,9 @@ export function applyServerSettingsPatch(
             usageModelAliasesPatch,
           ),
         }
+      : {}),
+    ...(managedUsageAccessPatch !== undefined
+      ? { managedUsageAccess: { ...current.managedUsageAccess, ...managedUsageAccessPatch } }
       : {}),
     // Each server is replaced whole: deepMerge would mix a stdio and an http
     // transport, or keep a variable the client removed.

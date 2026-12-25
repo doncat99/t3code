@@ -1,6 +1,7 @@
 import {
   AuthDiagnosticsReadScope,
   sessionGrantsScope,
+  providerUsageAccess,
   type ServerConfig,
   type SessionGrantInput,
   type UsageAccessRequest,
@@ -64,7 +65,7 @@ export function unansweredUsageAccessRequests(input: {
   if (!input.canAnswer || config === null) return [];
   return (input.summary?.accessRequests ?? []).filter(
     (request) =>
-      config.settings.providerInstances[request.instanceId]?.usageAccess === undefined &&
+      providerUsageAccess(config.settings, request.instanceId) === undefined &&
       // An agent removed or turned off since the scan must not be saved back into settings.
       config.providers.some(
         (provider) => provider.instanceId === request.instanceId && provider.enabled,

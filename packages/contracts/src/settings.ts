@@ -62,6 +62,34 @@ import {
   ProviderInstanceId,
   ProviderDriverKind,
 } from "./providerInstance.ts";
+import {
+  HOSTED_DEFAULT_INSTANCE_ID,
+  HOSTED_CLAUDE_INSTANCE_ID,
+  HOSTED_ONTOSCIENCE_INSTANCE_ID,
+} from "./hostedDefault.ts";
+
+export const ManagedUsageAccess = Schema.Literals(["allowed", "denied"]);
+export const ManagedUsageAccessGrants = Schema.Record(Schema.String, ManagedUsageAccess).check(
+  Schema.makeFilter((grants) => Object.keys(grants).every(isManagedUsageInstance)),
+);
+export type ManagedUsageAccessGrants = typeof ManagedUsageAccessGrants.Type;
+
+export function isManagedUsageInstance(instanceId: string): boolean {
+  return (
+    instanceId === HOSTED_DEFAULT_INSTANCE_ID ||
+    instanceId === HOSTED_CLAUDE_INSTANCE_ID ||
+    instanceId === HOSTED_ONTOSCIENCE_INSTANCE_ID
+  );
+}
+
+export function providerUsageAccess(
+  settings: Pick<ServerSettings, "providerInstances" | "managedUsageAccess">,
+  instanceId: string,
+): "allowed" | "denied" | undefined {
+  return isManagedUsageInstance(instanceId)
+    ? settings.managedUsageAccess[instanceId]
+    : settings.providerInstances[instanceId as ProviderInstanceId]?.usageAccess;
+}
 import { PullRequestMergeMethod } from "./pullRequest.ts";
 import {
   CloudSpeechModelId,
@@ -1699,6 +1727,7 @@ export const ServerSettings = Schema.Struct({
   providerInstances: Schema.Record(ProviderInstanceId, ProviderInstanceConfig).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
+  managedUsageAccess: ManagedUsageAccessGrants.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   observability: ObservabilitySettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   sourceControlHosts: Schema.Record(Schema.String, SourceControlHostSettings).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
@@ -2370,6 +2399,7 @@ export const ServerSettingsPatch = Schema.Struct({
   offeredSourceControlProviders: Schema.optionalKey(Schema.Record(Schema.String, Schema.Boolean)),
   // Replace whole maps to avoid half-merged driver configs.
   providerInstances: Schema.optionalKey(Schema.Record(ProviderInstanceId, ProviderInstanceConfig)),
+  managedUsageAccess: Schema.optionalKey(ManagedUsageAccessGrants),
   // Merge per source to avoid racing other edits; null removes an entry.
   usageLimitSources: Schema.optionalKey(
     Schema.Record(UsageLimitSourceId, Schema.NullOr(UsageLimitSourceConfig)),
@@ -2436,6 +2466,7 @@ export function requiredScopesForServerSettingsPatch(
     } else if (
       key === "providers" ||
       key === "providerInstances" ||
+      key === "managedUsageAccess" ||
       key === "usageLimitSources" ||
       key === "textGenerators" ||
       key === "secretProviders" ||

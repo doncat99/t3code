@@ -33,6 +33,16 @@ const decodeServerSettingsPatch = Schema.decodeUnknownSync(ServerSettingsPatch);
 
 const FOLDED_SERVER_SETTINGS = { ...DEFAULT_SERVER_SETTINGS, projectSettingsFolded: true };
 
+it("merges hosted usage grants without rewriting provider instances", () => {
+  const current = {
+    ...DEFAULT_SERVER_SETTINGS,
+    managedUsageAccess: { hostDefault: "allowed" as const },
+  };
+  const next = applyServerSettingsPatch(current, { managedUsageAccess: { hostClaude: "denied" } });
+  expect(next.managedUsageAccess).toEqual({ hostDefault: "allowed", hostClaude: "denied" });
+  expect(next.providerInstances).toBe(current.providerInstances);
+});
+
 describe("fallbackTextGenerationModelSelection", () => {
   it("uses Big Pickle when only OpenCode is enabled", () => {
     expect(

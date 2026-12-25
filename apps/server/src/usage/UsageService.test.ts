@@ -1710,6 +1710,59 @@ describe("UsageService", () => {
     }),
   );
 
+  it.effect("reads managed history only through its independent usage grant", () =>
+    Effect.gen(function* () {
+      const { transcript, settings, home } = yield* setup;
+      yield* Effect.promise(() => NodeFSP.writeFile(transcript, claudeLine(1, 5)));
+      yield* Effect.gen(function* () {
+        const settingsService = yield* ServerSettings.ServerSettingsService;
+        const current = yield* settingsService.getSettings;
+        yield* settingsService.updateSettings({
+          providerInstances: {
+            ...current.providerInstances,
+            [ProviderInstanceId.make("claudeAgent")]: {
+              driver: ProviderDriverKind.make("claudeAgent"),
+              enabled: false,
+            },
+          },
+        });
+        yield* settingsService.setHostedClaude({
+          driver: ProviderDriverKind.make("claudeAgent"),
+          enabled: true,
+          config: { homePath: NodePath.join(home, "claude") },
+        });
+        const service = yield* UsageService.make;
+        const unasked = yield* service.readSummary(WINDOW);
+        assert.isTrue(
+          (unasked.accessRequests ?? []).some((request) => request.instanceId === "hostClaude"),
+        );
+        assert.isFalse(unasked.buckets.some((bucket) => bucket.provider === "claude"));
+
+        yield* settingsService.updateSettings({ managedUsageAccess: { hostClaude: "allowed" } });
+        const allowed = yield* service.readSummary(WINDOW);
+        assert.strictEqual(totalOutputTokens(allowed), 5);
+        assert.isFalse(
+          (allowed.accessRequests ?? []).some((request) => request.instanceId === "hostClaude"),
+        );
+
+        yield* settingsService.updateSettings({ managedUsageAccess: { hostClaude: "denied" } });
+        const denied = yield* service.readSummary(WINDOW);
+        assert.isFalse(denied.buckets.some((bucket) => bucket.provider === "claude"));
+        assert.isFalse(
+          (denied.accessRequests ?? []).some((request) => request.instanceId === "hostClaude"),
+        );
+        assert.isUndefined(
+          (yield* settingsService.getSettings).providerInstances[
+            ProviderInstanceId.make("hostClaude")
+          ]?.usageAccess,
+        );
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(layerService({ prefix: "usage-managed-grant-test", home, settings })),
+      );
+    }),
+  );
+
   it.effect(
     "uses explicit account settings before environment and default homes, then refreshes them",
     () =>

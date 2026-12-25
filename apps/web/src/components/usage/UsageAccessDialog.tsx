@@ -1,8 +1,9 @@
 import {
   type EnvironmentId,
-  type ProviderDriverKind,
   type ProviderInstanceId,
   type ProviderUsageAccess,
+  isManagedUsageInstance,
+  ProviderDriverKind,
   withProviderUsageAccess,
 } from "@t3tools/contracts";
 import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
@@ -33,6 +34,7 @@ import {
 } from "../ui/dialog";
 import { Switch } from "../ui/switch";
 import { toastManager } from "../ui/toast";
+import { readWorkbenchHost } from "../../workbenchHost";
 
 export interface UsageAccessPrompt {
   readonly environmentId: EnvironmentId;
@@ -48,6 +50,9 @@ const promptKey = (prompt: UsageAccessPrompt) => `${prompt.environmentId}\0${pro
 function useUsageAccessChoices(prompts: readonly UsageAccessPrompt[], onAnswered: () => void) {
   const gt = useGT();
   const mutateProviderInstance = useAtomCommand(serverEnvironment.mutateProviderInstance, {
+    reportFailure: false,
+  });
+  const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
     reportFailure: false,
   });
   const [declined, setDeclined] = useState<ReadonlySet<string>>(() => new Set());
@@ -76,6 +81,12 @@ function useUsageAccessChoices(prompts: readonly UsageAccessPrompt[], onAnswered
         const access: ProviderUsageAccess =
           allowSelected && !declined.has(promptKey(prompt)) ? "allowed" : "denied";
         const config = configs[index];
+        if (isManagedUsageInstance(prompt.instanceId)) {
+          return updateSettings({
+            environmentId: prompt.environmentId,
+            input: { patch: { managedUsageAccess: { [prompt.instanceId]: access } } },
+          });
+        }
         return mutateProviderInstance({
           environmentId: prompt.environmentId,
           input: {
@@ -130,9 +141,12 @@ function usePromptLabels(prompts: readonly UsageAccessPrompt[]) {
       prompt,
       key: promptKey(prompt),
       accentColor: snapshot?.accentColor,
-      label: resolveProviderInstanceDisplayName(
-        snapshot ?? { instanceId: prompt.instanceId, driver: prompt.driver },
-      ),
+      label:
+        isManagedUsageInstance(prompt.instanceId) && readWorkbenchHost()?.branding
+          ? readWorkbenchHost()!.branding!.appName
+          : resolveProviderInstanceDisplayName(
+              snapshot ?? { instanceId: prompt.instanceId, driver: prompt.driver },
+            ),
     };
   });
 }
@@ -166,14 +180,23 @@ function UsageAccessRows({
               {group.map(({ prompt, key, label, accentColor }) => (
                 <div key={key} className="flex items-center gap-3 px-3.5 py-3">
                   <ProviderInstanceIcon
-                    driverKind={prompt.driver}
+                    driverKind={
+                      isManagedUsageInstance(prompt.instanceId) && readWorkbenchHost()?.branding
+                        ? ProviderDriverKind.make("ontoscience")
+                        : prompt.driver
+                    }
                     displayName={label}
                     accentColor={accentColor}
                   />
                   <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span className="text-sm font-medium">{label}</span>
                     <span className="text-xs text-muted-foreground">
-                      {usageAccessReadsLabel(prompt.driver, m)}
+                      {isManagedUsageInstance(prompt.instanceId) &&
+                      readWorkbenchHost()?.branding ? (
+                        <T>Usage data from OntoScience</T>
+                      ) : (
+                        usageAccessReadsLabel(prompt.driver, m)
+                      )}
                     </span>
                   </div>
                   <Switch

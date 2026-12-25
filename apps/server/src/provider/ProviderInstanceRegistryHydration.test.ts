@@ -70,6 +70,18 @@ describe("deriveProviderInstanceConfigMap", () => {
 
     expect(deriveProviderInstanceConfigMap(settings)[hostedDefaultId]).toBe(hostedDefault);
   });
+
+  it("projects independent managed usage access without changing saved provider settings", () => {
+    const hostedClaudeId = ProviderInstanceId.make("hostClaude");
+    const hostedClaude = { driver: ProviderDriverKind.make("claudeAgent"), enabled: true } as const;
+    const settings = settingsWith({
+      providerInstances: { [hostedClaudeId]: hostedClaude },
+      managedUsageAccess: { hostClaude: "allowed" },
+    });
+    expect(deriveProviderInstanceConfigMap(settings)[hostedClaudeId]?.usageAccess).toBe("allowed");
+    expect(settings.providerInstances[hostedClaudeId]).toBe(hostedClaude);
+    expect(hostedClaude).not.toHaveProperty("usageAccess");
+  });
 });
 
 describe("layerSettingsWatcher", () => {

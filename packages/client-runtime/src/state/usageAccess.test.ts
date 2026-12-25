@@ -94,4 +94,22 @@ describe("unansweredUsageAccessRequests", () => {
       ),
     ).toEqual([custom]);
   });
+
+  it("uses the independent grant for a managed provider", () => {
+    const managed = ProviderInstanceId.make("hostClaude");
+    const managedConfig = {
+      settings: {
+        providerInstances: { hostClaude: { driver: "claudeAgent" } },
+        managedUsageAccess: { hostClaude: "allowed" },
+      },
+      providers: [{ instanceId: managed, enabled: true }],
+    } as unknown as ServerConfig;
+    expect(
+      unansweredUsageAccessRequests({
+        canAnswer: true,
+        summary: { accessRequests: [request(managed)] },
+        config: managedConfig,
+      }),
+    ).toEqual([]);
+  });
 });

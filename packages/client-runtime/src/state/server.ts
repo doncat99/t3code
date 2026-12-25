@@ -25,6 +25,7 @@ import {
   type ServerSelfUpdateProgressEvent,
   type ServerSelfUpdateResult,
   resolveProviderInstanceEnabled,
+  providerUsageAccess,
   shouldRecommendDatabaseCompaction,
   USAGE_CONTRACT_VERSION,
   UsageSummary,
@@ -1757,7 +1758,7 @@ export function createServerEnvironmentAtoms<R, E>(
           .map(([id, instance]) => [
             id,
             resolveProviderInstanceEnabled(instance),
-            instance.usageAccess,
+            settings === null ? instance.usageAccess : providerUsageAccess(settings, id),
           ])
           .sort(([a], [b]) => String(a).localeCompare(String(b))),
       ]);

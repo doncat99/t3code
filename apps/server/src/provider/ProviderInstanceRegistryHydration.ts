@@ -6,6 +6,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   providerInstanceConfigEnabledFlag,
+  providerUsageAccess,
   resolveProviderInstanceEnabled,
   type ProviderInstanceConfig,
   type ProviderInstanceConfigMap,
@@ -59,7 +60,21 @@ type ProviderInstanceRegistryHydrationEnv =
 export const deriveProviderInstanceConfigMap = (
   settings: ServerSettings,
 ): ProviderInstanceConfigMap => {
-  const merged: Record<string, ProviderInstanceConfig> = { ...settings.providerInstances };
+  const merged: Record<string, ProviderInstanceConfig> = Object.fromEntries(
+    Object.entries(settings.providerInstances).map(([id, instance]) => {
+      if (
+        id !== HOSTED_DEFAULT_INSTANCE_ID &&
+        id !== HOSTED_CLAUDE_INSTANCE_ID &&
+        id !== HOSTED_ONTOSCIENCE_INSTANCE_ID
+      ) {
+        return [id, instance];
+      }
+      const access = providerUsageAccess(settings, id);
+      if (access === instance.usageAccess) return [id, instance];
+      const { usageAccess: _savedAccess, ...rest } = instance;
+      return [id, access === undefined ? rest : { ...rest, usageAccess: access }];
+    }),
+  );
 
   for (const driver of BUILT_IN_DRIVERS) {
     if (driver.metadata.hasDefaultInstance === false) continue;

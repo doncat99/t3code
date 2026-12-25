@@ -8,7 +8,18 @@ import { render } from "../../../test/render";
 
 const state = vi.hoisted(() => ({
   mutateProviderInstance: vi.fn(),
+  updateSettings: vi.fn(),
   config: null as unknown,
+}));
+
+vi.mock(import("../../workbenchHost"), async (original) => ({
+  ...(await original()),
+  readWorkbenchHost: () => ({
+    branding: { appName: "OntoScience", markUrl: "/branding/ontoscience-symbol.svg" },
+    httpBaseUrl: "http://localhost:3000",
+    wsBaseUrl: "ws://localhost:3000",
+    readBearerToken: async () => "test-token",
+  }),
 }));
 
 vi.mock(import("../../state/server"), async (original) => {
@@ -19,12 +30,14 @@ vi.mock(import("../../state/server"), async (original) => {
       ...actual.serverEnvironment,
       configValueAtom: (() => state.config) as never,
       mutateProviderInstance: "mutateProviderInstance" as never,
+      updateSettings: "updateSettings" as never,
     },
   };
 });
 vi.mock(import("../../state/use-atom-command"), async (original) => ({
   ...(await original()),
-  useAtomCommand: ((command: "mutateProviderInstance") => state[command]) as never,
+  useAtomCommand: ((command: "mutateProviderInstance" | "updateSettings") =>
+    state[command]) as never,
 }));
 
 import { appAtomRegistry } from "../../rpc/atomRegistry";
@@ -60,4 +73,30 @@ it("says what each agent's access reads and saves only the agents left on", asyn
     { driver: "claudeAgent", usageAccess: "allowed" },
     { driver: "codex", usageAccess: "denied" },
   ]);
+});
+
+it("keeps managed usage grants separate from provider instances and shows the host brand", async () => {
+  state.config = Atom.make({
+    settings: { providerInstances: { hostClaude: { driver: "claudeAgent" } } },
+  });
+  state.mutateProviderInstance.mockReset().mockResolvedValue(AsyncResult.success(undefined));
+  state.updateSettings.mockReset().mockResolvedValue(AsyncResult.success(undefined));
+  await using screen = await render(
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <UsageAccessQuestion
+        prompts={[{ ...prompt("claudeAgent"), instanceId: ProviderInstanceId.make("hostClaude") }]}
+      />
+    </RegistryContext.Provider>,
+  );
+  await expect.element(screen.getByText("Usage data from OntoScience")).toBeVisible();
+  expect(screen.container.querySelector("img")?.getAttribute("src")).toBe(
+    "/branding/ontoscience-symbol.svg",
+  );
+  await screen.getByRole("button", { name: "Allow", exact: true }).click();
+  await vi.waitFor(() => expect(state.updateSettings).toHaveBeenCalledTimes(1));
+  expect(state.updateSettings.mock.calls[0]?.[0]).toEqual({
+    environmentId,
+    input: { patch: { managedUsageAccess: { hostClaude: "allowed" } } },
+  });
+  expect(state.mutateProviderInstance).not.toHaveBeenCalled();
 });

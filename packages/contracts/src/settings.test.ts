@@ -12,6 +12,7 @@ import {
   ClientSettingsSchema,
   ClaudeSettings,
   DEFAULT_SERVER_SETTINGS,
+  providerUsageAccess,
   requiredScopesForProjectMutation,
   resolveIdleCompaction,
   resolveProjectProviderInstanceEnabled,
@@ -36,6 +37,19 @@ const decodeServerSettingsPatch = Schema.decodeUnknownSync(ServerSettingsPatch);
 const encodeServerSettings = Schema.encodeSync(ServerSettings);
 const encodeServerSettingsPatch = Schema.encodeSync(ServerSettingsPatch);
 const decodeClaudeSettings = Schema.decodeUnknownSync(ClaudeSettings);
+
+it("keeps hosted usage grants independent of locked provider instances", () => {
+  const settings = decodeServerSettings({
+    providerInstances: { hostClaude: { driver: "claudeAgent", usageAccess: "allowed" } },
+    managedUsageAccess: { hostClaude: "denied" },
+  });
+  expect(providerUsageAccess(settings, "hostClaude")).toBe("denied");
+  expect(providerUsageAccess(decodeServerSettings({}), "hostClaude")).toBeUndefined();
+  expect(() =>
+    decodeServerSettingsPatch({ managedUsageAccess: { hostClaude: "unknown" } }),
+  ).toThrow();
+  expect(() => decodeServerSettingsPatch({ managedUsageAccess: { other: "allowed" } })).toThrow();
+});
 
 describe("storage cleanup settings", () => {
   it("keeps cleanup disabled for existing installations", () => {
