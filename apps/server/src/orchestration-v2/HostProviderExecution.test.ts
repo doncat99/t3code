@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "@effect/vitest";
-import { ProviderInstanceId, RunAttemptId, RunId, ThreadId } from "@t3tools/contracts";
+import { RunAttemptId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   acquireHostProviderExecution,
   capturedHostContext,

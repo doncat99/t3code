@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from "@effect/vitest";
 import {
   EnvironmentId,
-  ChatAttachmentId,
-  ProviderInstanceId,
+  ThreadId,
   ProviderSessionId,
   RuntimeRequestId,
-  ThreadId,
-} from "@t3tools/contracts";
-import { McpSchema } from "effect/ai";
+} from "@t3tools/contracts/baseSchemas";
+import { ChatAttachmentId } from "@t3tools/contracts/chatAttachment";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import * as McpSchema from "effect/ai/McpSchema";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as DateTime from "effect/DateTime";
@@ -20,7 +20,7 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
-import { makeTurnInput } from "./AcpAdapterV2.testkit.ts";
+import { makeTurnInput } from "./AcpAdapter.testkit.ts";
 import { makeOntoScienceAdapterV2 } from "./OntoScienceAdapterV2.ts";
 import { ontoScienceMcpFormQuestions, ontoScienceMcpFormResponse } from "./OntoScienceAdapterV2.ts";
 import { ServerConfig } from "../../config.ts";
@@ -130,7 +130,7 @@ describe("OntoScience MCP input", () => {
       const threadId = ThreadId.make("thread-ontoscience-stream");
       const providerSessionId = ProviderSessionId.make("provider-session-ontoscience-stream");
       const selection = { instanceId, model: "hosted-chat-model" };
-      const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+      const runtimePolicy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
         runtimeMode: "approval-required",
         interactionMode: "default",
         cwd: "/workspace",
@@ -271,7 +271,7 @@ describe("OntoScience MCP input", () => {
       const threadId = ThreadId.make("thread-ontoscience-error");
       const providerSessionId = ProviderSessionId.make("provider-session-ontoscience-error");
       const selection = { instanceId, model: "hosted-chat-model" };
-      const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+      const runtimePolicy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
         runtimeMode: "approval-required",
         interactionMode: "default",
         cwd: "/workspace",
@@ -351,7 +351,7 @@ describe("OntoScience MCP input", () => {
         const threadId = ThreadId.make("thread-ontoscience-tool");
         const providerSessionId = ProviderSessionId.make("provider-session-ontoscience-tool");
         const selection = { instanceId, model: "hosted-chat-model" };
-        const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        const runtimePolicy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
           runtimeMode: "approval-required",
           interactionMode: "default",
           cwd: "/workspace",
@@ -547,7 +547,7 @@ describe("OntoScience MCP input", () => {
       const threadId = ThreadId.make("thread-ontoscience-cancel");
       const providerSessionId = ProviderSessionId.make("provider-session-ontoscience-cancel");
       const selection = { instanceId, model: "hosted-chat-model" };
-      const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+      const runtimePolicy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
         runtimeMode: "approval-required",
         interactionMode: "default",
         cwd: "/workspace",

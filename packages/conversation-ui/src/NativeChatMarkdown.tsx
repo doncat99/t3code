@@ -1,6 +1,6 @@
 import { memo, useMemo, type ComponentType, type ComponentProps, type ReactElement } from "react";
 import { createMarkdownRenderer } from "../../../apps/web/src/components/chat/markdownRenderer";
-import { splitMarkdownBlocks } from "../../../apps/web/src/components/chat/markdownStreamBlocks";
+import { splitMarkdownBlocks } from "@t3tools/shared/markdownStreamBlocks";
 import type { MarkdownExtensions } from "../../../apps/web/src/markdown/wordsHast";
 
 export type NativeMarkdownComponents = {
@@ -66,7 +66,7 @@ export const NativeChatMarkdown = memo(function NativeChatMarkdown({
     >
       {blocks.map((source, index) => {
         const entry = renderer.parse(source);
-        if (!isStreaming || index < blocks.length - 1) renderer.remember(source, entry);
+        if (!isStreaming || index < blocks.length - 1) renderer.remember(entry);
         // Streaming blocks are append-only; position keeps the active block mounted.
         // oxlint-disable-next-line react/no-array-index-key
         return <MarkdownBlock key={index} element={renderer.element(entry)} />;

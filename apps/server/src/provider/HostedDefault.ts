@@ -1,5 +1,6 @@
-import { HostedDefault, ProviderDriverKind } from "@t3tools/contracts";
-export { HostedDefault, HOSTED_DEFAULT_INSTANCE_ID } from "@t3tools/contracts";
+import { HostedDefault } from "@t3tools/contracts/hostedDefault";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+export { HostedDefault, HOSTED_DEFAULT_INSTANCE_ID } from "@t3tools/contracts/hostedDefault";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";

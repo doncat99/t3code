@@ -10,7 +10,7 @@ import * as Ref from "effect/Ref";
 import * as Logger from "effect/Logger";
 import * as Console from "effect/Console";
 import * as NodeUtil from "node:util";
-import type { DatabaseMigrationProgress as Progress } from "@t3tools/contracts";
+import type { DatabaseMigrationProgress as Progress } from "@t3tools/contracts/server";
 import {
   databaseMigrationProgress,
   DATABASE_MIGRATION_PROGRESS_MESSAGE,
@@ -20,6 +20,7 @@ import * as DatabaseMigrationProgress from "./DatabaseMigrationProgress.ts";
 import { BUILD_MIGRATION_HEAD, migrationManifest, runMigrations } from "./Migrations.ts";
 import messageMaterialPaging from "./Migrations/134_MessageMaterialPaging.ts";
 import normalizeImportedTranscripts from "./Migrations/135_ImportedTranscriptContentIdentity.ts";
+import scheduledTaskGateScript from "./Migrations/141_ScheduledTaskGateScript.ts";
 
 const v2Migrations = migrationManifest.filter(([id]) => id >= 55);
 const newerMigrationId = BUILD_MIGRATION_HEAD + 1;
@@ -51,7 +52,10 @@ describe("runMigrations", () => {
         VALUES (131, 'MessageMaterialPaging'), (132, 'ImportedTranscriptContentIdentity')
       `;
 
-      assert.deepStrictEqual(yield* runMigrations(), migrationManifest.slice(-9));
+      assert.deepStrictEqual(
+        yield* runMigrations(),
+        migrationManifest.filter(([id]) => id >= 131),
+      );
       const expectedHistory = migrationManifest.map(([id, name]) =>
         id === 131
           ? ([id, "MessageMaterialPaging"] as const)
@@ -62,6 +66,50 @@ describe("runMigrations", () => {
       assert.deepStrictEqual(yield* history, expectedHistory);
       assert.deepStrictEqual(yield* runMigrations(), []);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
+  it.effect("adds scheduled task gate_script when the merged upstream migration has not run", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`CREATE TABLE scheduled_tasks (id TEXT PRIMARY KEY)`;
+
+      yield* scheduledTaskGateScript;
+
+      const columns = yield* sql<{ readonly name: string }>`
+          SELECT name FROM pragma_table_info('scheduled_tasks') WHERE name = 'gate_script'
+        `;
+      assert.deepStrictEqual(
+        columns.map(({ name }) => name),
+        ["gate_script"],
+      );
+      yield* scheduledTaskGateScript;
+      const afterRepeat = yield* sql<{ readonly name: string }>`
+          SELECT name FROM pragma_table_info('scheduled_tasks') WHERE name = 'gate_script'
+        `;
+      assert.deepStrictEqual(
+        afterRepeat.map(({ name }) => name),
+        ["gate_script"],
+      );
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
+  it.effect(
+    "keeps an existing scheduled task gate_script column during the merged upstream migration",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`CREATE TABLE scheduled_tasks (id TEXT PRIMARY KEY, gate_script TEXT)`;
+
+        yield* scheduledTaskGateScript;
+
+        const columns = yield* sql<{ readonly name: string }>`
+          SELECT name FROM pragma_table_info('scheduled_tasks') WHERE name = 'gate_script'
+        `;
+        assert.deepStrictEqual(
+          columns.map(({ name }) => name),
+          ["gate_script"],
+        );
+      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 
   it.effect(
@@ -176,9 +224,10 @@ describe("runMigrations", () => {
         v2Migrations,
       );
       assert.deepStrictEqual(
-        steps,
+        steps.map((step) => step && { current: step.current, total: step.total }),
         v2Migrations.map((_, index) => ({ current: index + 1, total: v2Migrations.length })),
       );
+      assert.isTrue(steps.some((step) => step?.long));
       assert.deepStrictEqual(loggedSteps, steps);
       assert.isNull(yield* Ref.get(current));
       assert.deepStrictEqual(
@@ -233,6 +282,82 @@ describe("runMigrations", () => {
       const failure = yield* Effect.flip(runMigrations());
       assert.equal(failure._tag, "MigrationError");
       assert.include(failure.message, `${newerMigrationId}_NewerV2Migration`);
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
+  it.effect("seeks one webhook task's claimed deliveries in delivery order", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations();
+      const rows = yield* sql<{ readonly detail: string }>`
+        EXPLAIN QUERY PLAN
+        SELECT delivery_id, task_json, request_json, state FROM scheduled_task_webhook_pending
+        WHERE task_id = 'task' AND state IN ('dispatching', 'running', 'completed', 'failed')
+        ORDER BY due_at, rowid LIMIT 1
+      `;
+      const details = rows.map((row) => row.detail);
+      assert.isTrue(
+        details.some(
+          (detail) =>
+            detail.includes("idx_webhook_pending_task_due") && detail.includes("task_id=?"),
+        ),
+        details.join("\n"),
+      );
+      assert.isFalse(
+        details.some((detail) => detail.includes("TEMP B-TREE")),
+        details.join("\n"),
+      );
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
+  it.effect("seeks the provider thread that owns a native id, past malformed payloads", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: 169 });
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_provider_threads
+          (provider_thread_id, thread_id, provider, status, updated_at, payload_json, driver, provider_instance_id)
+        VALUES
+          ('owned', 'thread-a', 'codex', 'idle', '2026-01-01', '{"nativeThreadRef":{"nativeId":"n1"}}', 'codex', 'codex'),
+          ('broken', 'thread-b', 'codex', 'idle', '2026-01-01', 'not json', 'codex', 'codex')
+      `;
+      yield* runMigrations();
+      const rows = yield* sql<{ readonly detail: string }>`
+        EXPLAIN QUERY PLAN
+        SELECT 1 FROM orchestration_v2_projection_provider_threads
+        WHERE driver = 'codex'
+          AND provider_instance_id = 'codex'
+          AND thread_id IS NOT 'thread-c'
+          AND (
+            CASE
+              WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.nativeThreadRef.nativeId')
+            END
+          ) = 'n1'
+        LIMIT 1
+      `;
+      const details = rows.map((row) => row.detail).join("\n");
+      assert.include(details, "orchestration_v2_projection_provider_threads_native_id_idx");
+      assert.include(details, "<expr>=?");
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
+  it.effect("builds the latest authored message index past a malformed user message", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: 189 });
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_messages
+          (message_id, thread_id, role, streaming, created_at, updated_at, payload_json)
+        VALUES ('broken', 'thread-a', 'user', 0, '2026-01-01', '2026-01-01', 'not json')
+      `;
+
+      yield* runMigrations({ toMigrationInclusive: 190 });
+
+      const indexes = yield* sql`PRAGMA index_list(orchestration_v2_projection_messages)`;
+      assert.include(
+        indexes.map((index) => index.name),
+        "orchestration_v2_projection_messages_latest_authored_idx",
+      );
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 

@@ -11,6 +11,7 @@ import * as Fiber from "effect/Fiber";
 import * as TestClock from "effect/testing/TestClock";
 
 import {
+  argumentBatches,
   changedInputCategories,
   compactStepOutput,
   runSteps,
@@ -20,6 +21,22 @@ import {
 import { decide, readWorkspace } from "../.github/scripts/ci-changes.cjs";
 
 describe("check:changed", () => {
+  it("keeps formatter and test file arguments below the process spawn limit", () => {
+    const files = Array.from(
+      { length: 10_000 },
+      (_, index) => `apps/web/src/file-${index}.test.tsx`,
+    );
+    const batches = argumentBatches(files);
+
+    expect(batches.flat()).toEqual(files);
+    expect(batches.length).toBeGreaterThan(1);
+    for (const batch of batches) {
+      expect(batch.reduce((size, file) => size + file.length * 4 + 4, 0)).toBeLessThanOrEqual(
+        24_000,
+      );
+    }
+  });
+
   it.effect(
     "keeps weighted steps within the budget, in order, and serial steps one at a time",
     () =>
@@ -265,6 +282,21 @@ function launcherFixture() {
     },
   };
 }
+
+it("invalidates cached checks for same-size tracked binary edits", () => {
+  using project = launcherFixture();
+  const run = () => {
+    const result = project.run("", ["--compact"]);
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+    return result.stdout;
+  };
+
+  project.write(project.source, "a\0b");
+  expect(run()).toContain("cache: updated");
+  expect(run()).toContain("cache: hit");
+  project.write(project.source, "a\0c");
+  expect(run()).toContain("cache: updated");
+});
 
 it("checks changed source paths through the Windows launcher", () => {
   using project = launcherFixture();

@@ -1,12 +1,14 @@
 import {
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   ORCHESTRATION_PROTOCOL_VERSION,
+} from "@t3tools/contracts/environment";
+import {
   type AuthEnvironmentScope,
   AuthOrchestrationOperateScope,
   AuthSettingsWriteScope,
   AuthFilesystemReadScope,
-  SpeechTranscriptionOptions,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { SpeechTranscriptionOptions } from "@t3tools/contracts/speech";
 import { encodeSpeechPcmRequest } from "@t3tools/shared/speech";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -17,7 +19,8 @@ import * as References from "effect/References";
 import * as Schema from "effect/Schema";
 import * as Stdio from "effect/Stdio";
 import * as Stream from "effect/Stream";
-import { Command, GlobalFlag } from "effect/cli";
+import * as Command from "effect/cli/Command";
+import * as GlobalFlag from "effect/cli/GlobalFlag";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import { requiredScopeForRpcMethod } from "../auth/RpcAuthorization.ts";
 import * as ServerConfig from "../config.ts";

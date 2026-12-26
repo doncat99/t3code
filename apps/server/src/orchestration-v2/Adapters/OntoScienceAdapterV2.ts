@@ -1,17 +1,18 @@
 import {
   OrchestrationV2ProviderSession,
-  ProviderDriverKind,
   type OrchestrationV2ProviderCapabilities,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2ExecutionNode,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ProviderTurn,
   type OrchestrationV2TurnItem,
-  type ProviderInstanceId,
   type OrchestrationV2UserInputQuestion,
-} from "@t3tools/contracts";
-import { McpClient, McpProtocol, McpSchema } from "effect/ai";
-import { FetchHttpClient } from "effect/http";
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import * as McpClient from "effect/ai/McpClient";
+import * as McpProtocol from "effect/ai/McpProtocol";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Deferred from "effect/Deferred";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as DateTime from "effect/DateTime";
@@ -186,7 +187,7 @@ export function ontoScienceMcpFormQuestions(
 
 export function ontoScienceMcpFormResponse(
   params: McpSchema.ElicitRequestFormParams,
-  response: ProviderAdapter.ProviderAdapterV2RuntimeRequestResponseInput,
+  response: ProviderAdapter.ProviderAdapterRuntimeRequestResponseInput,
 ): McpSchema.McpInputResponse {
   if (response.decision === "cancel" || response.decision === "decline")
     return { action: response.decision };
@@ -246,7 +247,7 @@ export const makeOntoScienceAdapterV2 = Effect.fn("makeOntoScienceAdapterV2")(fu
       ...(cause === undefined ? {} : { cause }),
     });
   const unsupported = () => protocolError("OntoScience does not support this operation");
-  return ProviderAdapter.ProviderAdapterV2.of({
+  return ProviderAdapter.ProviderAdapter.of({
     instanceId: input.instanceId,
     driver: DRIVER,
     getCapabilities: Effect.fn("OntoScienceAdapterV2.getCapabilities")(() =>
@@ -257,7 +258,7 @@ export const makeOntoScienceAdapterV2 = Effect.fn("makeOntoScienceAdapterV2")(fu
     ),
     openSession: Effect.fn("OntoScienceAdapterV2.openSession")(function* (open) {
       const scope = yield* Effect.scope;
-      const queue = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event, never>();
+      const queue = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterEvent, never>();
       const now = yield* DateTime.now;
       let session: OrchestrationV2ProviderSession = {
         id: open.providerSessionId,
@@ -276,7 +277,7 @@ export const makeOntoScienceAdapterV2 = Effect.fn("makeOntoScienceAdapterV2")(fu
         {
           readonly answer: Deferred.Deferred<McpSchema.McpInputResponse>;
           readonly respond: (
-            response: ProviderAdapter.ProviderAdapterV2RuntimeRequestResponseInput,
+            response: ProviderAdapter.ProviderAdapterRuntimeRequestResponseInput,
           ) => Effect.Effect<
             McpSchema.McpInputResponse,
             ProviderAdapter.ProviderAdapterProtocolError
@@ -292,7 +293,7 @@ export const makeOntoScienceAdapterV2 = Effect.fn("makeOntoScienceAdapterV2")(fu
             fiber: Fiber.Fiber<void, never> | undefined;
           }
         | undefined;
-      const emit = (event: ProviderAdapter.ProviderAdapterV2Event) =>
+      const emit = (event: ProviderAdapter.ProviderAdapterEvent) =>
         Queue.offer(queue, event).pipe(Effect.asVoid);
       const updateSession = Effect.fn("OntoScienceAdapterV2.updateSession")(function* (
         status: OrchestrationV2ProviderSession["status"],
@@ -307,7 +308,7 @@ export const makeOntoScienceAdapterV2 = Effect.fn("makeOntoScienceAdapterV2")(fu
         });
       });
       const ensureThread = Effect.fn("OntoScienceAdapterV2.ensureThread")(function* (
-        args: ProviderAdapter.ProviderAdapterV2EnsureThreadInput,
+        args: ProviderAdapter.ProviderAdapterEnsureThreadInput,
       ) {
         if (args.existingProviderThread) {
           if (

@@ -2,7 +2,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Stdio from "effect/Stdio";
 import * as Stream from "effect/Stream";
-import { Command } from "effect/cli";
+import * as Command from "effect/cli/Command";
 import { projectLocationFlags } from "./config.ts";
 import { printJson, reportThreadErrors, ThreadUsageError, withThreadTools } from "./thread.ts";
 

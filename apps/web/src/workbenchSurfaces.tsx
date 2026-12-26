@@ -1,6 +1,6 @@
 import { useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ConversationLayoutContext } from "./conversationLayout";
 import { ThreadRouteView } from "./components/ThreadRouteView";
 import { SidebarProvider } from "./components/ui/sidebar";

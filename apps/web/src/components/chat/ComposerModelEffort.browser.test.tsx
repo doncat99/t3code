@@ -1,17 +1,17 @@
-import {
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ProviderOptionSelection,
-  type ServerProviderModel,
-} from "@t3tools/contracts";
+import type { ProviderOptionSelection } from "@t3tools/contracts/model";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProviderModel } from "@t3tools/contracts/server";
 import { createModelCapabilities } from "@t3tools/shared/model";
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 
-import { render } from "../../../test/render";
+import { act, render } from "../../../test/render";
+import { OwnerWindowContext } from "../../lib/ownerWindow";
+import { PortalContainerContext } from "../ui/portal-container";
 import { ComposerEffortColumn, describeComposerEffort } from "./ComposerModelEffort";
 import type { TraitsSelectionInput } from "./TraitsPicker";
 
@@ -132,7 +132,7 @@ it("distinguishes unreported reasoning levels from a reported empty list", async
   await using unknownScreen = await render(<ComposerEffortColumn traits={unknownTraits} />, {
     router: false,
   });
-  await expect.element(unknownScreen.getByText("Unavailable", { exact: true })).toBeVisible();
+  await expect.element(unknownScreen.getByRole("radio")).not.toBeInTheDocument();
 
   await using knownScreen = await render(<EmptyKnownLevels />, { router: false });
   await expect.element(knownScreen.getByText("No effort levels", { exact: true })).toBeVisible();
@@ -173,10 +173,9 @@ it("persists the supported output detail selection through native model options"
     );
   }
   await using screen = await render(<OutputDetail />, { router: false });
-  const slider = screen.getByRole("slider", { name: "Output detail" });
-  await slider.element().focus();
-  await userEvent.keyboard("{ArrowRight}");
-  await expect.element(slider).toHaveAttribute("aria-valuetext", "high");
+  await userEvent.click(screen.getByRole("button", { name: "Output detail: Low" }));
+  const high = screen.getByRole("menuitemradio", { name: "High" });
+  await userEvent.click(high);
   await expect
     .element(screen.getByRole("status", { name: "Saved options" }))
     .toHaveTextContent('[{"id":"verbosity","value":"high"}]');
@@ -189,30 +188,23 @@ it("draws an agent's reasoning as bars and keeps its mode out of the levels", as
   expect(status.element().querySelector("[data-composer-effort-glyph]")).not.toBeNull();
   await expect.element(status).toHaveTextContent("");
 
-  const levels = screen.getByRole("slider", { name: "Thinking" });
-  await expect.element(levels).toHaveAttribute("aria-valuetext", "medium");
+  const levels = screen.getByRole("radiogroup", { name: "Thinking" });
+  const medium = screen.getByRole("radio", { name: "Medium" });
+  await expect.element(medium).toHaveAttribute("aria-checked", "true");
   await expect.element(screen.getByRole("radio", { name: "Plan" })).not.toBeInTheDocument();
-  await userEvent.tab();
-  await userEvent.tab();
-  await expect.element(levels).toHaveFocus();
-  await userEvent.keyboard("{ArrowRight}");
-  await expect.element(levels).toHaveAttribute("aria-valuetext", "high");
-  const config = levels.element().closest("details");
-  await userEvent.click(screen.getByText("Model Config"));
-  expect(config?.open).toBe(false);
-  await expect.element(screen.getByText("High · Medium", { exact: true })).toBeVisible();
-  await userEvent.click(screen.getByText("Model Config"));
+  medium.element().focus();
+  await userEvent.keyboard("{ArrowDown}");
+  const high = screen.getByRole("radio", { name: "High" });
+  await expect.element(high).toHaveAttribute("aria-checked", "true");
   await expect.element(levels).toBeVisible();
-  const track = levels.element().closest(".ant-slider")?.querySelector(".ant-slider-track");
-  expect(track).not.toBeNull();
-  expect(getComputedStyle(track!).backgroundColor).toBe("rgb(106, 130, 67)");
-  const surface = levels.element().closest("[data-model-picker-effort]") as HTMLElement;
-  surface.style.setProperty("--primary", "#b66b43");
-  await expect.poll(() => getComputedStyle(track!).backgroundColor).toBe("rgb(182, 107, 67)");
-  surface.style.setProperty("--primary", "#6a8243");
-  await levels.element().focus();
-  await userEvent.tab();
-  await userEvent.tab();
+  await userEvent.keyboard("{ArrowDown}");
+  await userEvent.keyboard("{ArrowDown}");
+  await userEvent.keyboard("{ArrowDown}");
+  await userEvent.keyboard("{ArrowDown}");
+  await expect
+    .element(screen.getByRole("button", { name: "Session Mode: Bypass Permissions" }))
+    .toHaveFocus();
+  await userEvent.keyboard("{ArrowDown}");
   await userEvent.keyboard("{ArrowDown}");
   const speed = screen.getByRole("button", { name: "Speed: Standard" });
   await expect.element(speed).toHaveFocus();
@@ -234,4 +226,51 @@ it("draws an agent's reasoning as bars and keeps its mode out of the levels", as
     .element(screen.getByRole("button", { name: "Session Mode: Plan" }))
     .toBeInTheDocument();
   await expect.element(page.getByRole("menuitemradio")).not.toBeInTheDocument();
+});
+
+it("moves between effort and option rows with arrow keys in a thread pop-out", async () => {
+  const popoutWindow = window.open("about:blank", "", "popup,width=480,height=320");
+  if (popoutWindow === null) throw new Error("expected pop-out window to open");
+  using _popout = { [Symbol.dispose]: () => popoutWindow.close() };
+  await using _screen = await render(
+    createPortal(
+      <OwnerWindowContext value={popoutWindow}>
+        <PortalContainerContext value={popoutWindow.document.body}>
+          <Column />
+        </PortalContainerContext>
+      </OwnerWindowContext>,
+      popoutWindow.document.body,
+    ),
+    { router: false },
+  );
+
+  const medium = popoutWindow.document.querySelector<HTMLButtonElement>(
+    '[role="radio"][aria-checked="true"]',
+  );
+  if (medium === null) throw new Error("expected checked Medium radio");
+  medium.focus();
+  expect(popoutWindow.document.activeElement).toBe(medium);
+
+  const press = (key: string) =>
+    act(async () => {
+      const PopoutKeyboardEvent = (popoutWindow as typeof window).KeyboardEvent;
+      popoutWindow.document.activeElement?.dispatchEvent(
+        new PopoutKeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+      );
+    });
+
+  await press("ArrowDown");
+  expect(popoutWindow.document.activeElement?.textContent).toContain("High");
+
+  await press("ArrowDown");
+  expect(popoutWindow.document.activeElement?.textContent).toContain("Extra High");
+  await press("ArrowDown");
+  expect(popoutWindow.document.activeElement?.textContent).toContain("Max");
+  await press("ArrowDown");
+  expect(popoutWindow.document.activeElement?.textContent).toContain("Ultra");
+  await press("ArrowDown");
+  expect(popoutWindow.document.activeElement?.textContent).toContain("Session Mode");
+
+  await press("ArrowUp");
+  expect(popoutWindow.document.activeElement?.textContent).toContain("Ultra");
 });
