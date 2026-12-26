@@ -266,7 +266,7 @@ export function useThreadFindHighlights(input: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- paints CSS Highlight ranges for the query, repainting on DOM mutations, and clears them on cleanup
   useEffect(() => {
     const view = container?.ownerDocument.defaultView;
-    const highlights = view?.CSS.highlights;
+    const highlights = view?.CSS?.highlights;
     if (!container || !query || !highlights || !view?.Highlight) {
       readSelection().onActiveRange(null);
       return;
