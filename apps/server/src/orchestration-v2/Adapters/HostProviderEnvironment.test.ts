@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { RunAttemptId } from "@t3tools/contracts";
+import { RunAttemptId } from "@t3tools/contracts/baseSchemas";
 import { hostProviderEnvironment } from "./HostProviderEnvironment.ts";
 
 describe("host provider child environment", () => {

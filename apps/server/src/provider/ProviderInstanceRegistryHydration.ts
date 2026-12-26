@@ -1,17 +1,21 @@
 import {
-  HOSTED_DEFAULT_INSTANCE_ID,
-  HOSTED_CLAUDE_INSTANCE_ID,
-  HOSTED_ONTOSCIENCE_INSTANCE_ID,
   defaultInstanceIdForDriver,
   ProviderDriverKind,
   ProviderInstanceId,
-  providerInstanceConfigEnabledFlag,
-  providerUsageAccess,
-  resolveProviderInstanceEnabled,
   type ProviderInstanceConfig,
   type ProviderInstanceConfigMap,
+} from "@t3tools/contracts/providerInstance";
+import {
+  HOSTED_DEFAULT_INSTANCE_ID,
+  HOSTED_CLAUDE_INSTANCE_ID,
+  HOSTED_ONTOSCIENCE_INSTANCE_ID,
+} from "@t3tools/contracts/hostedDefault";
+import { providerUsageAccess } from "@t3tools/contracts/settings";
+import {
+  providerInstanceConfigEnabledFlag,
+  resolveProviderInstanceEnabled,
   ServerSettings,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 import * as NodeUtil from "node:util";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";

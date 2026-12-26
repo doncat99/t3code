@@ -1,6 +1,10 @@
 /** Embeddable native browser owners. Does not boot the T3 shell or account system. */
-import { BrowserImportInput, BrowserProfileId } from "@t3tools/contracts";
+import { BrowserImportInput } from "@t3tools/contracts/browserImport";
+import { BrowserProfileId } from "@t3tools/contracts/browserProfile";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
+import * as Signature from "effect/crypto/Signature";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { layerWindowsRegistry, readManagedPolicy } from "@t3tools/shared/managedPolicyFile";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -53,7 +57,11 @@ export function createOntoScienceBrowserHost(options: { linuxSecretPath?: string
     ),
   );
   const runtime = ManagedRuntime.make(
-    Layer.mergeAll(imports, DesktopBrowserHost.layer).pipe(Layer.provide(NodeServices.layer)),
+    Layer.mergeAll(imports, DesktopBrowserHost.layer).pipe(
+      Layer.provideMerge(NodeServices.layer),
+      Layer.provideMerge(NodeHttpClient.layerUndici),
+      Layer.provideMerge(Signature.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto))),
+    ),
   );
   const sessionScope = (scope: string, profileId: string) =>
     JSON.stringify([scope, decodeProfileId(profileId)]);

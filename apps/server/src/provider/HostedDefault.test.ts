@@ -10,7 +10,7 @@ import {
 import { tokenizeCliArgs } from "@t3tools/shared/cliArgs";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import { HttpClient } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
 import * as ModelManifest from "./ModelManifest.ts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -20,11 +20,8 @@ import { seedHostedDefault } from "./HostedDefault.ts";
 import * as CodexInstallation from "./CodexInstallation.ts";
 import * as Layer from "effect/Layer";
 import * as Exit from "effect/Exit";
-import {
-  HOSTED_DEFAULT_INSTANCE_ID,
-  ProviderDriverKind,
-  ProviderInstanceId,
-} from "@t3tools/contracts";
+import { HOSTED_DEFAULT_INSTANCE_ID } from "@t3tools/contracts/hostedDefault";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { refreshHostedProviders } from "./ProviderInstanceRegistryHydration.ts";
 import { ProviderInstanceRegistryMutator } from "./ProviderInstanceRegistryMutator.ts";
 

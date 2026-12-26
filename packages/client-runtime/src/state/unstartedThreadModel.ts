@@ -1,17 +1,18 @@
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import {
   HOSTED_CLAUDE_INSTANCE_ID,
   HOSTED_DEFAULT_INSTANCE_ID,
   HOSTED_ONTOSCIENCE_INSTANCE_ID,
-  type ModelSelection,
-  type ServerProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostedDefault";
 
 import type { EnvironmentThreadShell } from "./models.ts";
+import { isProviderCheckPending } from "./providerInstanceDisplay.ts";
 
 /**
  * An unstarted thread's model is only a seed, such as the Codex default of the thread the server
- * makes at startup. A seed whose agent is disabled or known not to be installed (not one still
- * being checked) gives way to the client's default for a new thread.
+ * makes at startup. A seed whose provider instance is removed, disabled, or known not to be
+ * installed (not one still being checked) gives way to the client's default for a new thread.
  */
 export function resolveUnstartedThreadModelSelection(
   thread: Pick<EnvironmentThreadShell, "modelSelection" | "latestRun" | "itemCount" | "runtime">,
@@ -29,11 +30,10 @@ export function resolveUnstartedThreadModelSelection(
   if (thread.latestRun !== null || thread.itemCount > 0 || thread.runtime) return selection;
   const provider = providers.find((entry) => entry.instanceId === selection.instanceId);
   const unusable =
-    provider !== undefined &&
-    (!provider.enabled ||
-      provider.status === "disabled" ||
-      (!provider.installed &&
-        // A provider's first status, before its check finishes, also reads as not installed.
-        !(provider.status === "warning" && provider.auth.status === "unknown")));
+    provider === undefined
+      ? providers.length > 0
+      : !provider.enabled ||
+        provider.status === "disabled" ||
+        (!provider.installed && !isProviderCheckPending(provider));
   return (unusable ? resolveDefault() : null) ?? selection;
 }

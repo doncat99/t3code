@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { render } from "../../test/render";
 import { ConversationLayoutContext } from "../conversationLayout";
 import { ThreadRouteView } from "./ThreadRouteView";
 import { RegistryContext } from "@effect/atom-react";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { environmentShell } from "../state/shell";
 import { environmentThreadShells } from "../state/threads";
 import { environmentUnreachableAtom } from "../state/presentation";

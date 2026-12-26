@@ -4,13 +4,9 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeOS from "node:os";
 import * as Electron from "electron";
-import {
-  ClientSettingsSchema,
-  DesktopSnapShotSetupAction,
-  SnapShotShortcut,
-  DEFAULT_CLIENT_SETTINGS,
-  type DesktopSnapShotEvent,
-} from "@t3tools/contracts";
+import { ClientSettingsSchema, DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { DesktopSnapShotSetupAction, type DesktopSnapShotEvent } from "@t3tools/contracts/ipc";
+import { SnapShotShortcut } from "@t3tools/contracts/settings";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as HostProcess from "@t3tools/shared/HostProcess";

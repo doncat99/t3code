@@ -1,24 +1,20 @@
-import { GTProvider } from "gt-react";
+import { GTProvider, getLocale } from "gt-react";
 import { useSyncExternalStore, type ReactNode } from "react";
 
-import { getFormattingLocale, getI18nSnapshot, subscribeI18n } from "./runtime";
+import { getFormattingLocale, getEmbeddedTranslations, subscribeI18n } from "./runtime";
 
 export function useFormattingLocale(): string | undefined {
   return useSyncExternalStore(subscribeI18n, getFormattingLocale);
 }
 
 export function I18nProvider({ children }: { readonly children: ReactNode }) {
-  const { locale, translations } = useSyncExternalStore(subscribeI18n, getI18nSnapshot);
-  const embedded = Boolean(import.meta.env.T3_CONVERSATION_EMBEDDED);
-  if (embedded && !translations) return null;
-  // Supplying translations keeps embedded GT from writing the host document language.
-  return (
-    <GTProvider
-      locale={locale}
-      translations={embedded ? translations : undefined}
-      _syncConditions={!embedded}
-    >
+  const locale = useSyncExternalStore(subscribeI18n, getLocale);
+  const translations = useSyncExternalStore(subscribeI18n, getEmbeddedTranslations);
+  return import.meta.env.T3_CONVERSATION_EMBEDDED ? (
+    <GTProvider locale={locale} translations={translations} _syncConditions={false}>
       {children}
     </GTProvider>
+  ) : (
+    <GTProvider>{children}</GTProvider>
   );
 }

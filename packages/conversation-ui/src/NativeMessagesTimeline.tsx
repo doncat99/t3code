@@ -2,7 +2,7 @@ import { useRef, type ReactNode } from "react";
 import type { LegendListRef } from "@legendapp/list/react";
 import { ConversationTimeline } from "../../../apps/web/src/components/chat/MessagesTimeline";
 import type { TimelineEntry } from "../../../apps/web/src/session-logic";
-import { EnvironmentId, MessageId, RunId } from "@t3tools/contracts";
+import { EnvironmentId, MessageId, RunId } from "@t3tools/contracts/baseSchemas";
 import { useTimelineFollow } from "../../../apps/web/src/components/chat/useTimelineFollow";
 import { ScrollToEndButton } from "../../../apps/web/src/components/chat/TimelineOverlays";
 import { NativeConversationProvider } from "./NativeConversationProvider";
@@ -66,7 +66,9 @@ export function NativeMessagesTimeline({
     routeThreadKey: threadKey,
     activeThreadKey: threadKey,
     isServerThread: false,
-    serverProjection: null,
+    detailLoaded: true,
+    conversationRows: EMPTY,
+    workRows: EMPTY,
     threadStatus: "live",
     activeActivityRun: null,
     activeRunningTurnId: null,
@@ -99,6 +101,7 @@ export function NativeMessagesTimeline({
             event.preventDefault();
             if (!onOpenPullRequest) unsupportedThreadAction();
             onOpenPullRequest(url);
+            return true;
           }}
           markdownCwd={undefined}
           workspaceRoot={undefined}

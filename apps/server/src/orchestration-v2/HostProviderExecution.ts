@@ -1,4 +1,5 @@
-import type { ProviderInstanceId, RunAttemptId, RunId, ThreadId } from "@t3tools/contracts";
+import type { RunAttemptId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";

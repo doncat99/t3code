@@ -1,6 +1,6 @@
-import type { ProviderAdapterV2TurnInput } from "@t3tools/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterTurnInput } from "@t3tools/provider-core/server/ProviderAdapter";
 
-type Execution = NonNullable<ProviderAdapterV2TurnInput["hostProviderExecution"]>;
+type Execution = NonNullable<ProviderAdapterTurnInput["hostProviderExecution"]>;
 
 export function hostProviderEnvironment(
   environment: NodeJS.ProcessEnv,

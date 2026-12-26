@@ -142,7 +142,15 @@ export default defineConfig({
             if (!process.env.T3_WORKBENCH_BUILD) return;
             // Host global element rules are unlayered. Keep native utilities in that
             // same cascade level, with upstream layer precedence expressed by order.
-            const layerOrder = ["properties", "theme", "base", "clerk", "components", "utilities"];
+            const layerOrder = [
+              "properties",
+              "theme",
+              "base",
+              "clerk",
+              "components",
+              "utilities",
+              "preview",
+            ];
             const layers = new Map<string, typeof root.nodes>();
             root.walkAtRules("layer", (rule) => {
               if (rule.parent !== root) return;
