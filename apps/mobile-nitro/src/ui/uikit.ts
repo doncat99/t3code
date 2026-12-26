@@ -372,6 +372,12 @@ export function previewCacheFile(path: string, name: string): void {
   native.previewCacheFiles([path], [name], 0);
 }
 
+/** The system viewer over one cache file: Quick Look on iOS, an app the user picks on Android. */
+export function previewCacheFile(path: string, name: string): void {
+  native ??= new T3UIKit();
+  native.previewCacheFiles([path], [name], 0);
+}
+
 const LIBRARY_IMAGE_MIME_TYPE = /^image\/(png|jpe?g|gif|webp|heic|heif)$/i;
 // Photos only takes the containers AVFoundation reads; Android's MediaStore takes any of these.
 const LIBRARY_VIDEO_MIME_TYPE =

@@ -247,10 +247,6 @@ const makeImporter = Effect.fn(function* (
     ServerSettings.ServerSettingsService,
     ServerSettingsError
   > = ServerSettings.layerTest(),
-  realScan?: {
-    readonly workspaceRoot: string;
-    readonly scanner: AgentSessionScanner.AgentSessionScanner["Service"];
-  },
 ) {
   const sql = yield* SqlClient.SqlClient;
   const events = yield* EventStore.EventStoreV2;

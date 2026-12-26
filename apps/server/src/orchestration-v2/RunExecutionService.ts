@@ -1941,6 +1941,15 @@ export const layer: Layer.Layer<
                 (yield* Ref.get(providerThreadOwnerLost)) ||
                 !(yield* threadHasPendingBackgroundWork)
               );
+            } else if (
+              input.run.restartContinuationOfRunId !== undefined &&
+              startedRootTurn.status === "running"
+            ) {
+              yield* Effect.logInfo("orchestration-v2.restart-continuation.started", {
+                threadId: input.run.threadId,
+                sourceRunId: input.run.restartContinuationOfRunId,
+                runId: input.run.id,
+              });
             }
             // Newly owned items depend on adapters emitting a non-terminal event before the root
             // terminal. Owner loss (a newer run claimed lastRunOrdinal) must not close this stream

@@ -452,11 +452,13 @@ export const make = Effect.gen(function* () {
       }
     }
     addDedupeCounts(entry);
+    coldReads.delete(filePath);
     fileCache.set(filePath, entry);
     fileCacheVersion += 1;
     if (scanCacheLoaded) scanCacheChangedSinceBoot = true;
   };
   const deleteFileCache = (filePath: string): boolean => {
+    coldReads.delete(filePath);
     const previous = fileCache.get(filePath);
     if (previous === undefined) return false;
     removeDedupeCounts(previous);
@@ -1475,6 +1477,7 @@ export const make = Effect.gen(function* () {
     readonly malformedRecords: readonly number[];
     readonly cached?: CachedFile;
     readonly failed?: true;
+    readonly joined?: true;
     readonly update?: { readonly entry: CachedFile; readonly replaces: CachedFile | undefined };
   }> {
     const cached = fileCache.get(filePath);
@@ -1592,6 +1595,7 @@ export const make = Effect.gen(function* () {
     return {
       records: tailRecords.length === 0 ? records : [...records, ...tailRecords],
       malformedRecords: parsed.malformedRecords,
+      ...(joined ? { joined: true as const } : {}),
       update: {
         entry: {
           size,
@@ -1705,9 +1709,44 @@ export const make = Effect.gen(function* () {
             records: correctedBatch(update.entry.records),
             tailRecords: correctedBatch(update.entry.tailRecords),
           };
-          setFileCache(path, stored);
-          cacheDirty = true;
-          return { path, records, malformedRecords, cached: stored };
+        },
+      );
+      const livePaths = new Set(files.map((file) => file.path));
+      for (const file of read) {
+        if (file.failed || !file.path.endsWith(".jsonl.zst")) continue;
+        const originalPath = file.path.slice(0, -4);
+        // A successfully read archive replaces the original's saved records and diagnostics.
+        if (!livePaths.has(originalPath) && deleteFileCache(originalPath)) cacheDirty = true;
+      }
+      if (sharedSessionProviders.has(provider)) {
+        // Archiving moves a rollout to another folder under the same name. Its saved legacy records
+        // have no key and other timestamps than the keyed ones read now, so they cannot deduplicate.
+        const walkedPaths = new Set(walked);
+        const rolloutName = (filePath: string) => path.basename(filePath, ".zst");
+        let liveRecords: Map<string, readonly UsageRecord[]> | undefined;
+        for (const [filePath, entry] of fileCache) {
+          if (
+            entry.provider !== provider ||
+            walkedPaths.has(filePath) ||
+            getFileMeta(entry).allHaveDedupeKey
+          )
+            continue;
+          liveRecords ??= new Map(
+            read.flatMap((file) =>
+              file.failed ? [] : [[rolloutName(file.path), file.records] as const],
+            ),
+          );
+          const moved = liveRecords.get(rolloutName(filePath));
+          const saved = entry.records[0] ?? entry.tailRecords[0];
+          if (
+            moved !== undefined &&
+            moved[0]?.sessionId === saved?.sessionId &&
+            // A cut-off copy must not discard usage only the cache still has.
+            moved.length >= entry.records.length + entry.tailRecords.length &&
+            transcriptDirs.some((root) => isWithinDirectory(filePath, root)) &&
+            deleteFileCache(filePath)
+          )
+            cacheDirty = true;
         }
         return {
           path,
@@ -1766,7 +1805,7 @@ export const make = Effect.gen(function* () {
     }
     yield* Effect.annotateCurrentSpan({
       "usage.files": files.length,
-      "usage.files_parsed": read.filter((file) => file.update !== undefined).length,
+      "usage.files_parsed": read.filter((file) => file.update !== undefined && !file.joined).length,
     });
     return {
       ...identity,

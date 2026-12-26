@@ -119,6 +119,9 @@ export const make = Effect.gen(function* () {
       platform === "linux" ? resolveEarlyLinuxElectronOptionsFromProcess(homeDirectory) : null;
 
     if (linux !== null) {
+      if (readCommandLineSwitchValue(Electron.app.commandLine, "ozone-platform") === "wayland") {
+        watchForWaylandWithoutOutputs(linux.isDevelopment);
+      }
       DesktopEarlyElectronStartup.restoreEarlyLinuxDeviceScaleFactor({
         env: process.env,
         homeDirectory,
