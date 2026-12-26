@@ -1,6 +1,34 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { rankModelPickerSearch, scoreModelPickerSearch } from "./modelSearch.ts";
+import {
+  rankModelPickerSearch,
+  scoreModelPickerSearch,
+  sortModelPickerAlphabetically,
+} from "./modelSearch.ts";
+
+it("sorts channel/model choices alphabetically without merging equal model names", () => {
+  const model = (name: string, channel: string) => ({
+    name,
+    slug: `${channel}:${name}`,
+    instanceDisplayName: "OntoScience",
+    details: { channel: { displayName: channel } },
+  });
+  const choices = [
+    model("Zulu", "OpenRouter"),
+    model("GPT-6 Sol", "OpenRouter"),
+    model("Alpha 10", "Local"),
+    model("GPT-6 Sol", "OntoScience"),
+    model("Alpha 2", "Local"),
+  ];
+  expect(sortModelPickerAlphabetically(choices).map((choice) => choice.slug)).toEqual([
+    "Local:Alpha 2",
+    "Local:Alpha 10",
+    "OntoScience:GPT-6 Sol",
+    "OpenRouter:GPT-6 Sol",
+    "OpenRouter:Zulu",
+  ]);
+  expect(choices[0]?.name).toBe("Zulu");
+});
 
 describe("scoreModelPickerSearch", () => {
   it("ranks exact token matches ahead of fuzzier matches", () => {

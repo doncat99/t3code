@@ -185,6 +185,15 @@ const ModelPricing = Schema.Struct({
 
 /** Factual model-bank metadata; omitted fields mean unknown, not unsupported. */
 export const ModelDetails = Schema.Struct({
+  channel: Schema.optional(
+    Schema.Struct({
+      bindingId: TrimmedNonEmptyString,
+      providerId: TrimmedNonEmptyString,
+      displayName: TrimmedNonEmptyString,
+      modelId: TrimmedNonEmptyString,
+      logoUrl: Schema.optional(TrimmedNonEmptyString),
+    }),
+  ),
   pricing: Schema.optional(ModelPricing),
   contextWindowTokens: Schema.optional(Schema.Number),
   description: Schema.optional(Schema.String),

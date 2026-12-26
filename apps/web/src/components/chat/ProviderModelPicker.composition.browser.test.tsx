@@ -11,7 +11,7 @@ import "~/index.css";
 
 import { act, render } from "../../../test/render";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
-import { configureWorkbenchHost } from "../../workbenchHost";
+import { configureWorkbenchHost, readWorkbenchHost } from "../../workbenchHost";
 import { ProviderModelPicker } from "./ProviderModelPicker";
 
 const instanceId = ProviderInstanceId.make("codex");
@@ -63,9 +63,11 @@ function Picker({ keybindings = [] }: { keybindings?: ResolvedKeybindingsConfig 
 function HostedPicker({
   showDetails = false,
   withPricing = true,
+  withChannels = false,
 }: {
   showDetails?: boolean;
   withPricing?: boolean;
+  withChannels?: boolean;
 }) {
   const hostDefaultId = ProviderInstanceId.make("hostDefault");
   const hostOntoScienceId = ProviderInstanceId.make("hostOntoScience");
@@ -212,7 +214,39 @@ function HostedPicker({
               },
             ],
           ],
-          [hostOntoScienceId, [{ slug: "default-model", name: "Default model" }]],
+          [
+            hostOntoScienceId,
+            withChannels
+              ? [
+                  {
+                    slug: "zulu",
+                    name: "Zulu",
+                    details: {
+                      channel: {
+                        bindingId: "local",
+                        providerId: "ollama",
+                        displayName: "Ollama",
+                        modelId: "zulu",
+                      },
+                    },
+                  },
+                  ...["OpenRouter", "OntoScience", "OpenCC"].map((channel) => ({
+                    slug: `${channel}:gpt`,
+                    name: "GPT-6 Sol",
+                    details: {
+                      channel: {
+                        bindingId: channel,
+                        providerId: channel,
+                        displayName: channel,
+                        modelId: "gpt",
+                        logoUrl: `/branding/${channel}.svg`,
+                      },
+                    },
+                  })),
+                  { slug: "alpha", name: "Alpha" },
+                ]
+              : [{ slug: "default-model", name: "Default model" }],
+          ],
         ])
       }
       triggerAriaLabel="Choose hosted model"
@@ -222,6 +256,30 @@ function HostedPicker({
     />
   );
 }
+
+it("shows separate equal-name channel choices with channel logos and alphabetical order", async () => {
+  configureWorkbenchHost({
+    httpBaseUrl: "http://127.0.0.1:13775",
+    wsBaseUrl: "ws://127.0.0.1:13775",
+    branding: { appName: "OntoScience", markUrl: "/branding/ontoscience-symbol.svg" },
+    readBearerToken: async () => "token",
+  });
+  await using screen = await render(<HostedPicker withChannels />);
+  await page.getByRole("button", { name: "Choose hosted model" }).click();
+  await page.getByRole("button", { name: "OntoScience", exact: true }).click();
+  await expect.element(page.getByRole("option", { name: /Alpha/ })).toBeVisible();
+  const options = Array.from(screen.container.ownerDocument.querySelectorAll('[role="option"]'));
+  expect(options.map((option) => option.textContent)).toEqual([
+    expect.stringContaining("Alpha"),
+    expect.stringContaining("GPT-6 Sol, OntoScience"),
+    expect.stringContaining("GPT-6 Sol, OpenCC"),
+    expect.stringContaining("GPT-6 Sol, OpenRouter"),
+    expect.stringContaining("Zulu"),
+  ]);
+  expect(
+    options.slice(1, 4).map((option) => option.querySelector("img")?.getAttribute("src")),
+  ).toEqual(["/branding/OntoScience.svg", "/branding/OpenCC.svg", "/branding/OpenRouter.svg"]);
+});
 
 it("shows compact pricing details beside native configuration at desktop and mobile widths", async () => {
   const viewport = { width: window.innerWidth, height: window.innerHeight };
@@ -335,12 +393,13 @@ it("keeps composition keys out of model selection and dismissal", async () => {
 });
 
 it("opens the active provider catalog with OntoScience first in the workbench", async () => {
-  configureWorkbenchHost({
-    httpBaseUrl: "http://127.0.0.1:13775",
-    wsBaseUrl: "ws://127.0.0.1:13775",
-    branding: { appName: "OntoScience", markUrl: "/branding/ontoscience-symbol.svg" },
-    readBearerToken: async () => "token",
-  });
+  if (!readWorkbenchHost())
+    configureWorkbenchHost({
+      httpBaseUrl: "http://127.0.0.1:13775",
+      wsBaseUrl: "ws://127.0.0.1:13775",
+      branding: { appName: "OntoScience", markUrl: "/branding/ontoscience-symbol.svg" },
+      readBearerToken: async () => "token",
+    });
   await using screen = await render(<HostedPicker />);
 
   expect(

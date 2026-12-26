@@ -40,7 +40,10 @@ import {
   parseModelPickerLegacySectionKey,
   parseModelPickerModelKey,
 } from "./modelPickerKeys";
-import { rankModelPickerSearch } from "@t3tools/client-runtime/model-search";
+import {
+  rankModelPickerSearch,
+  sortModelPickerAlphabetically,
+} from "@t3tools/client-runtime/model-search";
 import {
   Combobox,
   ComboboxEmpty,
@@ -728,15 +731,16 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     if (searchQuery.trim()) {
       const candidates =
         lockedProvider !== null ? result.filter((m) => matchesLockedProvider(m)) : result;
-      return rankModelPickerSearch(candidates, searchQuery, (model) => ({
+      const matches = rankModelPickerSearch(candidates, searchQuery, (model) => ({
         name: model.name,
         slug: model.slug,
         ...(model.shortName ? { shortName: model.shortName } : {}),
         ...(model.subProvider ? { subProvider: model.subProvider } : {}),
         driverKind: model.driverKind,
-        providerDisplayName: model.instanceDisplayName,
+        providerDisplayName: model.details?.channel?.displayName ?? model.instanceDisplayName,
         isFavorite: favoritesSet.has(providerModelKey(model.instanceId, model.slug)),
       }));
+      return readWorkbenchHost() ? sortModelPickerAlphabetically(matches) : matches;
     }
 
     if (lockedProvider !== null) {
@@ -752,6 +756,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       result = result.filter((m) => m.instanceId === selectedInstanceId);
     }
 
+    if (readWorkbenchHost()) return sortModelPickerAlphabetically(result);
     return sortProviderModelItems(result, {
       favoriteModelKeys: favoritesSet,
       groupFavorites: selectedInstanceId !== "favorites",
@@ -760,6 +765,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   })();
 
   const legacySection = (() => {
+    if (readWorkbenchHost()) return null;
     if (isSearching || selectedInstanceId === "favorites") {
       return null;
     }

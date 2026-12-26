@@ -26,6 +26,7 @@ import { ModelPickerContent, resolveModelPickerSelectedModel } from "./ModelPick
 import { retainedModelWhileProviderLocked } from "./ProviderModelPicker.logic";
 import { ChatGptSharingControl } from "./ChatGptSharingControl";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
+import { ModelChannelIcon } from "./ModelChannelIcon";
 import { ModelEsque, getDisplayModelName, getTriggerDisplayModelName } from "./providerIconUtils";
 import { shouldShowInstanceBadge, type ProviderInstanceEntry } from "../../providerInstances";
 import { ComposerControl, type ComposerControlSize } from "./ComposerControl";
@@ -677,21 +678,25 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
           ) : activeEntry && props.triggerLabel === undefined ? (
             // Narrow compacted composers hide the provider icon before truncating the name.
             <span data-chat-provider-model-picker-icon className="contents">
-              <ProviderInstanceIcon
-                driverKind={activeEntry.driverKind}
-                displayName={activeEntry.displayName}
-                accentColor={activeEntry.accentColor}
-                acpRegistryAgentId={activeEntry.acpRegistryAgentId}
-                acpRegistryIconUrl={activeEntry.acpRegistryIconUrl}
-                showBadge={readWorkbenchHost() === undefined && showInstanceBadge}
-                className="size-4"
-                iconClassName={cn("size-4", props.activeProviderIconClassName)}
-                indicatorBackground={props.instanceIndicatorBackground ?? "var(--contrast-input)"}
-                badgeClassName={cn(
-                  "right-[-0.125rem] bottom-[-0.125rem] h-3 min-w-3 px-0.5 text-5xs",
-                  size === "xs" && "shadow-none",
-                )}
-              />
+              {selectedModel?.details?.channel ? (
+                <ModelChannelIcon channel={selectedModel.details.channel} />
+              ) : (
+                <ProviderInstanceIcon
+                  driverKind={activeEntry.driverKind}
+                  displayName={activeEntry.displayName}
+                  accentColor={activeEntry.accentColor}
+                  acpRegistryAgentId={activeEntry.acpRegistryAgentId}
+                  acpRegistryIconUrl={activeEntry.acpRegistryIconUrl}
+                  showBadge={readWorkbenchHost() === undefined && showInstanceBadge}
+                  className="size-4"
+                  iconClassName={cn("size-4", props.activeProviderIconClassName)}
+                  indicatorBackground={props.instanceIndicatorBackground ?? "var(--contrast-input)"}
+                  badgeClassName={cn(
+                    "right-[-0.125rem] bottom-[-0.125rem] h-3 min-w-3 px-0.5 text-5xs",
+                    size === "xs" && "shadow-none",
+                  )}
+                />
+              )}
             </span>
           ) : null}
           {props.isComposerOwned ? (
@@ -754,6 +759,20 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                 >
                   {selectedModel?.details ? (
                     <div className="px-5 pt-3 text-sm" data-model-details>
+                      {selectedModel.details.channel ? (
+                        <div className="flex min-h-11 items-center gap-2" data-model-channel>
+                          <ModelChannelIcon channel={selectedModel.details.channel} />
+                          <span className="min-w-0 truncate text-muted-foreground">
+                            {selectedModel.details.channel.displayName}
+                          </span>
+                          <SharedTooltipTrigger
+                            render={<span className="ml-auto min-w-0 truncate text-xs" />}
+                            label={selectedModel.details.channel.modelId}
+                          >
+                            {selectedModel.details.channel.modelId}
+                          </SharedTooltipTrigger>
+                        </div>
+                      ) : null}
                       {selectedModel.details.contextWindowTokens ? (
                         <div className="flex min-h-11 items-center justify-between gap-3">
                           <span className="flex items-center gap-2 text-muted-foreground">

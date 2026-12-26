@@ -1,5 +1,26 @@
 import { normalizeSearchQuery, scoreQueryMatch } from "@t3tools/shared/searchRanking";
 
+const modelNameOrder = new Intl.Collator("en", { sensitivity: "base", numeric: true });
+
+export function sortModelPickerAlphabetically<
+  T extends {
+    name: string;
+    slug: string;
+    instanceDisplayName: string;
+    details?: { channel?: { displayName: string } | undefined } | undefined;
+  },
+>(models: ReadonlyArray<T>): T[] {
+  return [...models].sort(
+    (a, b) =>
+      modelNameOrder.compare(a.name, b.name) ||
+      modelNameOrder.compare(
+        a.details?.channel?.displayName ?? a.instanceDisplayName,
+        b.details?.channel?.displayName ?? b.instanceDisplayName,
+      ) ||
+      modelNameOrder.compare(a.slug, b.slug),
+  );
+}
+
 // Model names and typed queries can mix precomposed and decomposed accents.
 const normalizeModelSearchText = (value: string) => normalizeSearchQuery(value).normalize("NFC");
 
